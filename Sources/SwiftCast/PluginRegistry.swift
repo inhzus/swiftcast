@@ -2,6 +2,7 @@ import AppsPlugin
 import CalculatorPlugin
 import ClipboardPlugin
 import SwiftCastPluginKit
+import SystemSettingsPlugin
 
 /// The launcher's features, in the order their rows are shown. This is the only place the
 /// app names a plugin; everything else goes through `LauncherPlugin`.
@@ -11,6 +12,7 @@ enum PluginRegistry {
         [
             CalculatorPlugin(),
             AppsPlugin(),
+            SystemSettingsPlugin(),
             ClipboardPlugin(),
         ]
     }
