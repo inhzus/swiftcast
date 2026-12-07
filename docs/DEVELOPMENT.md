@@ -33,6 +33,7 @@ Every feature is a plugin, a SwiftPM target with a clear border:
 | `AppsPlugin` | App search: indexing, pinyin, search folders | `SwiftCastPluginKit` |
 | `CalculatorPlugin` | Quick math | `SwiftCastPluginKit` |
 | `ClipboardPlugin` | Clipboard history: pasteboard monitor, store, its own view | `SwiftCastPluginKit` |
+| `SystemSettingsPlugin` | System Settings panes and the items inside them, read from the Settings extensions in `/System/Library/ExtensionKit/Extensions` | `SwiftCastPluginKit` |
 | `SwiftCastCore` | Host logic without UI: the launcher view model, `PluginHost` (which plugins are on, their lifecycle), shortcut rules, search history, usage, ranking across plugins | `SwiftCastPluginKit` |
 | `SwiftCast` | The AppKit app: panel (`PanelController`), hotkeys (`HotKeyController`), settings window, carrying out effects | all of the above |
 
