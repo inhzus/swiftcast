@@ -20,6 +20,8 @@ jobs:
         run: scripts/test.sh
       - name: Bundle
         run: scripts/bundle.sh
+        env:
+          FLAVOR: release
       - name: Check architectures
         run: |
           archs="$(lipo -archs build/SwiftCast.app/Contents/MacOS/SwiftCast)"
