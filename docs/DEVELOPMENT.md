@@ -76,13 +76,19 @@ plugin can't import the app or another plugin.
   it; the sidebar badge and a "Permissions Needed…" menu item point there while one's missing.
 - **Settings.** Each plugin gets a page with an on/off switch, plus the sections it describes
   in `settingsSections()`; the app draws them. A disabled plugin is never asked for results.
+- **Settings vs. data.** What the user chooses lives in `UserDefaults`
+  (`~/Library/Preferences/io.zunish.swiftcast.plist`): the app's keys at the top level, and
+  each plugin's settings as one dictionary under its `id` (`PluginPreferences`), e.g.
+  `defaults write io.zunish.swiftcast clipboard -dict-add maxItems -int 500`. Changes made
+  outside the app are picked up while it runs. Data that belongs to this Mac (history, usage,
+  clipboard entries, where the panel sits) lives in SQLite.
 - **Data.** Each plugin keeps its data in its own SQLite file under
   `~/Library/Application Support/io.zunish.swiftcast/db/`, and the app keeps search history,
-  usage and daily usage statistics (shown on the Statistics page in Settings) in
-  `swiftcast.db`. A plugin opts in to per-row statistics with `tracksItemStatistics`; every
-  plugin's total is counted. App-wide settings live in `UserDefaults`. There are no
-  migrations: each database's schema is applied on every open with `CREATE TABLE IF NOT
-  EXISTS`, so after changing a table, delete its `.db` file.
+  usage, daily usage statistics (shown on the Statistics page in Settings) and small
+  per-Mac state (`LocalState`) in `swiftcast.db`. A plugin opts in to per-row statistics
+  with `tracksItemStatistics`; every plugin's total is counted. There are no migrations:
+  each database's schema is applied on every open with `CREATE TABLE IF NOT EXISTS`, so
+  after changing a table, delete its `.db` file.
 
 Menu Bar Apps reads and writes `trackedApplications` in
 `~/Library/Group Containers/group.com.apple.controlcenter/Library/Preferences/group.com.apple.controlcenter`

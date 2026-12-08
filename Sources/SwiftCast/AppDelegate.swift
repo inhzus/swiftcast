@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var queryHistory = QueryHistory(database: database)
     private lazy var usage = UsageStore(database: database)
     private lazy var stats = UsageStats(database: database)
+    private lazy var state = LocalState(database: database)
     private lazy var host = PluginHost(
         plugins: PluginRegistry.makePlugins(), disabledIDs: settings.disabledPlugins, usage: usage)
     private lazy var model: LauncherViewModel = {
@@ -20,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.measure = { name, body in PerfLog.measure(name, body) }
         return model
     }()
-    private lazy var panel = PanelController(settings: settings, host: host, model: model)
+    private lazy var panel = PanelController(settings: settings, state: state, host: host, model: model)
     private lazy var hotKeys = HotKeyController(settings: settings, host: host, model: model)
     private let settingsNavigation = SettingsNavigation()
     private lazy var settingsWindow = SettingsWindowController { [unowned self] in
@@ -37,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 model.refresh()
             },
             clearStatistics: { [unowned self] in stats.clear() }
-        ), navigation: settingsNavigation)
+        ), navigation: settingsNavigation, pluginState: PluginSettingsState(pluginIDs: host.plugins.map(\.id)))
     }
     private var statusMenu: StatusMenuController?
 
@@ -54,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupMainMenu()
         setupStatusItem()
         hotKeys.start()
+        settings.onShortcutsChange = { [weak self] in self?.hotKeys.reregister() }
         startPlugins()
 
         if CommandLine.arguments.contains("--show") {

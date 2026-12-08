@@ -2,8 +2,9 @@ import Foundation
 import SQLite3
 
 /// A SQLite database file with its own schema. Each plugin opens its own, named after its
-/// `id`, and owns its tables; the app keeps its search history in another. App-wide settings
-/// stay in `UserDefaults`.
+/// `id`, and owns its tables; the app keeps its search history in another. Databases hold data
+/// that belongs to this Mac (history, usage, what the app changed here); settings the user
+/// chooses go in `UserDefaults` (see `PluginPreferences`).
 ///
 /// There are no migrations: the schema is applied on every open, so it must only use
 /// `CREATE … IF NOT EXISTS`. After changing a table, delete the `.db` to start over.

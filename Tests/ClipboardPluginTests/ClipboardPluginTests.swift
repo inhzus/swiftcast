@@ -5,15 +5,25 @@ import Testing
 @testable import ClipboardPlugin
 
 @MainActor
-struct ClipboardStoreTests {
+final class ClipboardStoreTests {
     private let folder = FileManager.default.temporaryDirectory
         .appending(path: "SwiftCastTests-\(UUID().uuidString)")
     private var images: URL { folder.appending(path: "clipboard") }
+    /// A throwaway preferences domain, removed afterwards.
+    private let suite = "SwiftCastTests-\(UUID().uuidString)"
+    private var defaults: UserDefaults { UserDefaults(suiteName: suite)! }
+
+    deinit {
+        // Removing the domain leaves its file behind.
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: URL.libraryDirectory.appending(path: "Preferences/\(suite).plist"))
+    }
 
     /// A fresh connection to the same file each call, so reads after reopening come from disk.
     private func store() -> ClipboardStore {
         let database = try! Database(url: folder.appending(path: "clipboard.db"), schema: ClipboardPlugin.schema)
-        return ClipboardStore(database: database, imageDirectory: images)
+        return ClipboardStore(database: database, preferences: PluginPreferences(pluginID: "clipboard", defaults: defaults),
+                              imageDirectory: images)
     }
 
     private let now = Date(timeIntervalSince1970: 1_000_000)
@@ -65,6 +75,23 @@ struct ClipboardStoreTests {
         let reopened = self.store()
         #expect(reopened.maxItems == 2)
         #expect(texts(reopened) == ["c", "b"])
+    }
+
+    @Test func savesMaxItemsInPreferencesAndFollowsOutsideEdits() {
+        let store = store()
+        for text in ["a", "b", "c"] { store.add(.text(text), at: now) }
+        store.maxItems = 5
+        #expect(defaults.dictionary(forKey: "clipboard")?["maxItems"] as? Int == 5)
+        // Another process, or `defaults write`, changing it; out of range is clamped.
+        defaults.set(["maxItems": 0], forKey: "clipboard")
+        #expect(store.maxItems == 1)
+        #expect(store.entries.count == 1)
+        defaults.removeObject(forKey: "clipboard")
+        #expect(store.maxItems == ClipboardStore.defaultMaxItems)
+        // The default isn't written down.
+        store.maxItems = 7
+        store.maxItems = ClipboardStore.defaultMaxItems
+        #expect(defaults.object(forKey: "clipboard") == nil)
     }
 
     @Test func prepareSavesAndMeasuresTheImage() throws {
@@ -119,10 +146,19 @@ struct ClipboardStoreTests {
 }
 
 @MainActor
-struct ClipboardPluginTests {
+final class ClipboardPluginTests {
+    private let suite = "SwiftCastTests-\(UUID().uuidString)"
+
+    deinit {
+        // Removing the domain leaves its file behind.
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: URL.libraryDirectory.appending(path: "Preferences/\(suite).plist"))
+    }
+
     private func makePlugin() -> ClipboardPlugin {
         ClipboardPlugin(
             database: .inMemory(schema: ClipboardPlugin.schema),
+            preferences: PluginPreferences(pluginID: "clipboard", defaults: UserDefaults(suiteName: suite)!),
             imageDirectory: FileManager.default.temporaryDirectory.appending(path: "SwiftCastTests-\(UUID().uuidString)"))
     }
 

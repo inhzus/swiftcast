@@ -1,21 +1,19 @@
 import Foundation
 import SwiftCastPluginKit
 
-/// App search preferences, persisted in the `Database`.
+/// App search preferences, kept in `PluginPreferences` as `apps = { searchFolders = (…); }`.
 @MainActor
 final class AppsSettings {
-    private let database: Database
+    private let preferences: PluginPreferences
+    private var observer: DefaultsObserver?
 
     /// Folders searched for apps on top of `AppIndexer.defaultRoots`.
     var extraFolders: [URL] {
         didSet {
-            database.transaction {
-                database.execute("DELETE FROM search_folders")
-                for (position, folder) in extraFolders.enumerated() {
-                    database.execute(
-                        "INSERT OR IGNORE INTO search_folders (path, position) VALUES (?, ?)",
-                        [.text(folder.path), .int(Int64(position))])
-                }
+            // Compared by path: a folder from the open panel ends in a slash, a saved one doesn't.
+            guard extraFolders.map(\.path) != oldValue.map(\.path) else { return }
+            if extraFolders.map(\.path) != savedPaths {
+                preferences.set(extraFolders.isEmpty ? nil : extraFolders.map(\.path), forKey: "searchFolders")
             }
             onFoldersChange()
         }
@@ -23,9 +21,15 @@ final class AppsSettings {
 
     var onFoldersChange: () -> Void = {}
 
-    init(database: Database) {
-        self.database = database
-        extraFolders = database.rows("SELECT path FROM search_folders ORDER BY position")
-            .compactMap { $0["path"].text.map { URL(filePath: $0) } }
+    private var savedPaths: [String] { preferences.stringArray("searchFolders") ?? [] }
+
+    init(preferences: PluginPreferences) {
+        self.preferences = preferences
+        extraFolders = (preferences.stringArray("searchFolders") ?? []).map { URL(filePath: $0) }
+        // Picks up edits made outside the app; the app's own writes find nothing changed.
+        observer = preferences.observe { [weak self] in
+            guard let self else { return }
+            extraFolders = savedPaths.map { URL(filePath: $0) }
+        }
     }
 }

@@ -4,7 +4,7 @@ import SwiftCastPluginKit
 /// App search: finds installed apps by fuzzy name, ranked by how often and how recently
 /// they were opened (usage the app keeps). ↩ opens the app, ⌘↩ shows it in Finder.
 ///
-/// Keeps extra search folders in its own database, `apps.db`.
+/// Keeps its extra search folders in the app's preferences (see `AppsSettings`).
 @MainActor
 public final class AppsPlugin: LauncherPlugin {
     public let id = "apps"
@@ -28,7 +28,7 @@ public final class AppsPlugin: LauncherPlugin {
 
     /// Schema of `apps.db`.
     static let schema = """
-        CREATE TABLE IF NOT EXISTS search_folders (path TEXT PRIMARY KEY, position INTEGER NOT NULL);
+        DROP TABLE IF EXISTS search_folders;
         CREATE TABLE IF NOT EXISTS launches (
             app_id TEXT PRIMARY KEY, count INTEGER NOT NULL, last_used REAL NOT NULL);
         """
@@ -36,13 +36,13 @@ public final class AppsPlugin: LauncherPlugin {
     let database: Database
 
     public convenience init() {
-        self.init(database: .open("apps", schema: Self.schema))
+        self.init(database: .open("apps", schema: Self.schema), preferences: PluginPreferences(pluginID: "apps"))
     }
 
-    init(database: Database) {
+    init(database: Database, preferences: PluginPreferences) {
         self.database = database
         engine = SearchEngine()
-        settings = AppsSettings(database: database)
+        settings = AppsSettings(preferences: preferences)
         settings.onFoldersChange = { [weak self] in
             self?.lastIndexed = nil
             Task { await self?.reindex() }
