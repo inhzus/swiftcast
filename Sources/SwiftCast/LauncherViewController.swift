@@ -357,6 +357,11 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         (searchField.currentEditor() as? NSTextView)?.insertText("a", replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
+    /// Called once the panel is ordered out: lets go of cached preview images.
+    func panelDidHide() {
+        previewView.purgeCache()
+    }
+
     /// Readies the panel to be ordered front: either clears the search, or (`restoring`) keeps
     /// the last one with its text selected, so typing replaces it.
     func prepareForShow(restoring: Bool) {
@@ -552,12 +557,15 @@ private final class KeyHintsView: NSView {
 ///
 /// Images are shrunk to the preview's size off the main thread and kept, since copied
 /// screenshots can be megabytes, and decoding one at full size stalls each selection move.
+/// The cache is limited by decoded bytes and emptied when the panel hides: Core Animation
+/// keeps its own same-size copy of each image it has shown for as long as the image lives, so
+/// 50 kept thumbnails held ~140 MB while the panel sat hidden.
 private final class PreviewView: NSView {
     private static let padding: CGFloat = 16
     private static let detailHeight: CGFloat = 16
     private static let images: NSCache<NSURL, NSImage> = {
         let cache = NSCache<NSURL, NSImage>()
-        cache.countLimit = 50
+        cache.totalCostLimit = 16 << 20  // decoded bytes: roughly 8–12 thumbnails
         return cache
     }()
 
@@ -610,6 +618,12 @@ private final class PreviewView: NSView {
         imageView.isHidden = if case .image = preview { false } else { true }
     }
 
+    /// Drops cached images. The one shown stays in the image view, so a quick reopen still
+    /// shows it at once.
+    func purgeCache() {
+        Self.images.removeAllObjects()
+    }
+
     private func showImage(at url: URL) {
         if let image = Self.images.object(forKey: url as NSURL) {
             imageView.image = image
@@ -625,7 +639,7 @@ private final class PreviewView: NSView {
             guard let thumbnail else { return }
             let image = NSImage(cgImage: thumbnail, size: NSSize(
                 width: CGFloat(thumbnail.width) / scale, height: CGFloat(thumbnail.height) / scale))
-            Self.images.setObject(image, forKey: url as NSURL)
+            Self.images.setObject(image, forKey: url as NSURL, cost: thumbnail.bytesPerRow * thumbnail.height)
             // The selection may have moved on while it was decoding.
             guard let self, shown == .image(url) else { return }
             imageView.image = image

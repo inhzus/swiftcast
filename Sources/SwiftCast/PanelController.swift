@@ -100,6 +100,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         launcher.animateOut { [weak self] in
             self?.panel.orderOut(nil)
             self?.isHiding = false
+            self?.launcher.panelDidHide()
         }
     }
 
