@@ -27,8 +27,8 @@ final class ClipboardStore {
         var copiedAt: Date
     }
 
-    static let defaultMaxItems = 100
-    static let maxItemsRange = 1...1000
+    static let defaultMaxItems = 1000
+    static let maxItemsRange = 1...999_999
 
     private let database: Database
     let imageDirectory: URL
