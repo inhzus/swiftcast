@@ -12,10 +12,11 @@ let package = Package(
         .target(name: "CalculatorPlugin", dependencies: ["SwiftCastPluginKit"]),
         .target(name: "ClipboardPlugin", dependencies: ["SwiftCastPluginKit"]),
         .target(name: "SystemSettingsPlugin", dependencies: ["SwiftCastPluginKit"]),
+        .target(name: "MenuBarPlugin", dependencies: ["SwiftCastPluginKit"]),
         .target(name: "SwiftCastCore", dependencies: ["SwiftCastPluginKit"]),
         .executableTarget(name: "SwiftCast", dependencies: [
             "SwiftCastCore", "SwiftCastPluginKit", "AppsPlugin", "CalculatorPlugin", "ClipboardPlugin",
-            "SystemSettingsPlugin",
+            "SystemSettingsPlugin", "MenuBarPlugin",
         ]),
         .testTarget(name: "SwiftCastCoreTests", dependencies: ["SwiftCastCore", "SwiftCastPluginKit"]),
         .testTarget(name: "SwiftCastPluginKitTests", dependencies: ["SwiftCastPluginKit"]),
@@ -23,5 +24,6 @@ let package = Package(
         .testTarget(name: "CalculatorPluginTests", dependencies: ["CalculatorPlugin", "SwiftCastPluginKit"]),
         .testTarget(name: "ClipboardPluginTests", dependencies: ["ClipboardPlugin", "SwiftCastPluginKit"]),
         .testTarget(name: "SystemSettingsPluginTests", dependencies: ["SystemSettingsPlugin", "SwiftCastPluginKit"]),
+        .testTarget(name: "MenuBarPluginTests", dependencies: ["MenuBarPlugin", "SwiftCastPluginKit"]),
     ]
 )

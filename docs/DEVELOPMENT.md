@@ -51,6 +51,7 @@ Every feature is a plugin, a SwiftPM target with a clear border:
 | `CalculatorPlugin` | Quick math | `SwiftCastPluginKit` |
 | `ClipboardPlugin` | Clipboard history: pasteboard monitor, store, its own view | `SwiftCastPluginKit` |
 | `SystemSettingsPlugin` | System Settings panes and the items inside them, read from the Settings extensions in `/System/Library/ExtensionKit/Extensions` | `SwiftCastPluginKit` |
+| `MenuBarPlugin` | Menu bar apps: shows and hides apps' menu bar icons by changing macOS 27's list in Control Center's preferences (learned from [ClearBar](https://github.com/limingming66/clear-bar); see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)) | `SwiftCastPluginKit` |
 | `SwiftCastCore` | Host logic without UI: the launcher view model, `PluginHost` (which plugins are on, their lifecycle), shortcut rules, search history, usage, ranking across plugins | `SwiftCastPluginKit` |
 | `SwiftCast` | The AppKit app: panel (`PanelController`), hotkeys (`HotKeyController`), settings window, carrying out effects | all of the above |
 
@@ -61,9 +62,18 @@ plugin can't import the app or another plugin.
 - **Ranking.** Each row says how well it matched (`ResultItem.match`). The app sorts every
   plugin's rows by that, then by how often and how recently the user picked them, then by
   registry order. Plugins can read their rows' usage through `PluginContext`.
-- **Views.** A plugin with a `viewTitle` can show its own list with a preview
-  (`Effect.openView`, `viewResults(for:)`), and declare a global shortcut that opens it
+- **Views.** A plugin with a `viewTitle` can show its own list (`Effect.openView`,
+  `viewResults(for:)`), beside the selected row's preview when its rows have one and at
+  full width when none do, and declare a global shortcut that opens it
   (`defaultViewShortcut`).
+- **Plugin actions.** A row whose action is `Effect.custom(id)` just closes the panel; the
+  plugin carries the action out itself in `didPerform(_:on:)`. An action with
+  `keepsPanelOpen` leaves the panel open instead and refreshes the rows, keeping the
+  selection, for actions the user repeats (Menu Bar Apps' show/hide).
+- **Permissions.** A plugin lists the macOS permissions it needs (`permissions`, e.g.
+  Accessibility for Clipboard History's paste, Full Disk Access for Menu Bar Apps). Settings →
+  General shows each one an enabled plugin needs, whether it's granted and a button to grant
+  it; the sidebar badge and a "Permissions Needed…" menu item point there while one's missing.
 - **Settings.** Each plugin gets a page with an on/off switch, plus the sections it describes
   in `settingsSections()`; the app draws them. A disabled plugin is never asked for results.
 - **Data.** Each plugin keeps its data in its own SQLite file under
@@ -73,6 +83,17 @@ plugin can't import the app or another plugin.
   plugin's total is counted. App-wide settings live in `UserDefaults`. There are no
   migrations: each database's schema is applied on every open with `CREATE TABLE IF NOT
   EXISTS`, so after changing a table, delete its `.db` file.
+
+Menu Bar Apps reads and writes `trackedApplications` in
+`~/Library/Group Containers/group.com.apple.controlcenter/Library/Preferences/group.com.apple.controlcenter`
+through `defaults export`/`import`, and only ever flips an entry's `isAllowed`. MenuBarAgent
+doesn't notice the change on its own, so each change restarts it (`killall MenuBarAgent`;
+launchd starts it again), which redraws the apps' menu bar icons. That format is
+undocumented and new in macOS 27, so a later macOS may change it; the plugin then offers
+nothing. Before its first change it saves the original to
+`~/Library/Application Support/io.zunish.swiftcast/MenuBar/controlcenter-backup.plist`. To
+try it from a local build, grant the dev build Full Disk Access once (see "Dev and release
+builds").
 
 To add a plugin, create a target that depends on `SwiftCastPluginKit`, implement
 `LauncherPlugin`, and list it in `Sources/SwiftCast/PluginRegistry.swift`. Units for quick

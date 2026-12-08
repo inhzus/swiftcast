@@ -5,22 +5,28 @@
 <h1 align="center">SwiftCast</h1>
 
 <p align="center">
-  A fast, native macOS launcher: apps, quick math and clipboard history.
+  A fast, native macOS launcher: apps, quick math, clipboard history and menu bar apps.
   <br>
   <a href="https://github.com/inhzus/swiftcast/actions/workflows/ci.yml"><img src="https://github.com/inhzus/swiftcast/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/inhzus/swiftcast/releases/latest"><img src="https://img.shields.io/github/v/release/inhzus/swiftcast" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/inhzus/swiftcast" alt="License"></a>
 </p>
 
-Press a shortcut, type a few letters, press ↩. SwiftCast is built for latency, has no
-dependencies, and needs no special permissions, except Accessibility access to paste from
-clipboard history.
+Press a shortcut, type a few letters, press ↩. SwiftCast is built for latency and has no
+dependencies. It needs no special permissions, except Accessibility access to paste from
+clipboard history and Full Disk Access to show and hide menu bar apps. Settings → General
+lists what the features you turned on need, and whether SwiftCast has it.
 
 ## Features
 
 - **Apps.** Fuzzy search by prefix, initials (`vsc` → Visual Studio Code) or scattered letters.
 - **Quick math.** Arithmetic, percentages, functions and unit conversions.
 - **Clipboard history.** Text and images you copy, searchable; open it with ⌃⌥⇧⌘C. ↩ pastes into the app you're in, ⌘↩ just copies.
+- **Menu bar apps.** Type "menu bar" to list every app that can show icons in the menu bar,
+  and press ↩ to show or hide one; the list stays open so you can change several. At its
+  top, **Hide Menu Bar Apps** hides them all at once and **Restore Menu Bar Apps** brings
+  back the ones it hid. The same switches as System Settings → Menu Bar; macOS 27 or later,
+  and needs Full Disk Access.
 - **Learns what you pick.** Results you choose often rise to the top, across all features.
 - **Search history.** ↑/↓ in an empty field steps through past searches.
 
@@ -76,6 +82,12 @@ SwiftCast's Settings.
 ## Development
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for building, architecture and releasing.
+
+## Acknowledgements
+
+Menu bar apps learns from [ClearBar](https://github.com/limingming66/clear-bar) by Marco
+Lee (MIT), which found how macOS 27 keeps the menu bar's list of apps and how to change it.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 

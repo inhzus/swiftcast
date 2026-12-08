@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }()
     private lazy var panel = PanelController(settings: settings, host: host, model: model)
     private lazy var hotKeys = HotKeyController(settings: settings, host: host, model: model)
+    private let settingsNavigation = SettingsNavigation()
     private lazy var settingsWindow = SettingsWindowController { [unowned self] in
         SettingsView(settings: settings, plugins: host.plugins, stats: stats, actions: SettingsActions(
             setShortcut: { [unowned self] in hotKeys.setShortcut($0) },
@@ -36,9 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 model.refresh()
             },
             clearStatistics: { [unowned self] in stats.clear() }
-        ))
+        ), navigation: settingsNavigation)
     }
-    private var statusItem: NSStatusItem?
+    private var statusMenu: StatusMenuController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let info = Bundle.main.infoDictionary
@@ -77,10 +78,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showSettings() {
         settingsWindow.show()
-    }
-
-    @objc private func togglePanel() {
-        panel.toggle()
     }
 
     // MARK: - Plugins
@@ -160,22 +157,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = StatusIcon.image
-
-        let menu = NSMenu()
-        let open = NSMenuItem(title: "Open SwiftCast", action: #selector(togglePanel), keyEquivalent: "")
-        open.target = self
-        menu.addItem(open)
-        hotKeys.openMenuItem = open
-        menu.addItem(.separator())
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit SwiftCast", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        item.menu = menu
-
-        statusItem = item
+        let menu = StatusMenuController(host: host)
+        menu.onOpen = { [weak self] in self?.panel.toggle() }
+        menu.onSettings = { [weak self] page in
+            self?.settingsNavigation.page = page
+            self?.showSettings()
+        }
+        hotKeys.openMenuItem = menu.openItem
+        statusMenu = menu
     }
 }

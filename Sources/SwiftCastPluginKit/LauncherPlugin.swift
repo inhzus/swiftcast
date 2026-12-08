@@ -61,6 +61,8 @@ public protocol LauncherPlugin: AnyObject {
     func setSetting(_ id: String, to value: SettingsValue)
     /// The user pressed the button row `id`. The app then asks for the sections again.
     func performSettingsAction(_ id: String)
+    /// macOS permissions the plugin needs; the app shows them on Settings → General.
+    var permissions: [PermissionNeed] { get }
 }
 
 public extension LauncherPlugin {
@@ -76,6 +78,7 @@ public extension LauncherPlugin {
     func settingsSections() -> [SettingsSection] { [] }
     func setSetting(_ id: String, to value: SettingsValue) {}
     func performSettingsAction(_ id: String) {}
+    var permissions: [PermissionNeed] { [] }
 }
 
 /// What the app offers a plugin.
@@ -184,10 +187,14 @@ public struct ResultAction: Hashable, Sendable {
     /// Shown in the key hints, e.g. "Open".
     public var title: String
     public var effect: Effect
+    /// The panel stays open after the action runs and the rows refresh, for actions the user
+    /// repeats, such as toggling several items.
+    public var keepsPanelOpen: Bool
 
-    public init(_ title: String, _ effect: Effect) {
+    public init(_ title: String, _ effect: Effect, keepsPanelOpen: Bool = false) {
         self.title = title
         self.effect = effect
+        self.keepsPanelOpen = keepsPanelOpen
     }
 }
 
@@ -208,4 +215,7 @@ public enum Effect: Hashable, Sendable {
     /// Shows the plugin's own view (`viewResults(for:)`) in the panel, with an empty search.
     /// Esc goes back.
     case openView
+    /// Nothing for the app to do beyond closing the panel: the plugin carries out the action
+    /// itself in `didPerform(_:on:)`, telling its actions apart by this ID.
+    case custom(String)
 }
