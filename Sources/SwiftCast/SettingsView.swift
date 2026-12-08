@@ -64,7 +64,7 @@ struct SettingsView {
     @Bindable var navigation: SettingsNavigation
     @Bindable private var permissions = Permissions.shared
     @Bindable private var state = SettingsViewState()
-    @Bindable private var pluginState = PluginSettingsState()
+    @Bindable var pluginState: PluginSettingsState
     @Bindable private var statisticsState = StatisticsSettingsState()
 
     var sidebar: some View {

@@ -10,6 +10,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     var onSettings: () -> Void = {}
 
     private let settings: AppSettings
+    private let state: LocalState
     private let host: PluginHost
     private let model: LauncherViewModel
     private let launcher: LauncherViewController
@@ -20,8 +21,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// The panel is fading out; it's still visible until that finishes.
     private var isHiding = false
 
-    init(settings: AppSettings, host: PluginHost, model: LauncherViewModel) {
+    init(settings: AppSettings, state: LocalState, host: PluginHost, model: LauncherViewModel) {
         self.settings = settings
+        self.state = state
         self.host = host
         self.model = model
         launcher = LauncherViewController(model: model)
@@ -34,8 +36,15 @@ final class PanelController: NSObject, NSWindowDelegate {
             self?.hide()
             self?.onSettings()
         }
-        panel.placement = settings.launcherPlacement
-        panel.onPlacementChange = { [weak self] in self?.settings.launcherPlacement = $0 }
+        panel.placement = state.value(LauncherPlacement.self, forKey: StateKey.launcherPlacement) ?? .default
+        panel.onPlacementChange = { [weak self] in self?.state.setValue($0, forKey: StateKey.launcherPlacement) }
+    }
+
+    private enum StateKey {
+        /// Where the launcher opens, as moved by dragging its search capsule.
+        static let launcherPlacement = "launcherPlacement"
+        /// The input source (its TIS ID) the launcher was last closed with, for `.lastUsed`.
+        static let lastLauncherInputSource = "lastLauncherInputSource"
     }
 
     private var isShowing: Bool { panel.isVisible && !isHiding }
@@ -71,7 +80,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         PerfLog.measure("orderFront") { panel.makeKeyAndOrderFront(nil) }
         let preferredSource: String?? = switch settings.launcherInputSource {
         case .unchanged: nil
-        case .lastUsed: .some(settings.lastLauncherInputSource)
+        case .lastUsed: .some(state.string(StateKey.lastLauncherInputSource))
         case .fixed(let id): .some(id)
         }
         if let preferredSource {
@@ -92,7 +101,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         // Now rather than after the fade, so the user's app gets its source back at once.
         if settings.launcherInputSource == .lastUsed {
             if let used = inputSource.end(restoringUnlessChanged: false) {
-                settings.lastLauncherInputSource = used
+                state.set(used, forKey: StateKey.lastLauncherInputSource)
             }
         } else {
             inputSource.end(restoringUnlessChanged: true)

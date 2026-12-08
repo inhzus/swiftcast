@@ -11,6 +11,13 @@ final class PluginSettingsState {
     var revision = 0
     /// The button row whose confirmation is showing.
     var confirming: String?
+    /// Redraws the pages when plugins' settings change outside the app.
+    @ObservationIgnored private var observer: DefaultsObserver?
+
+    init(pluginIDs: [String] = []) {
+        guard !pluginIDs.isEmpty else { return }
+        observer = DefaultsObserver(.standard, keys: pluginIDs) { [weak self] in self?.revision += 1 }
+    }
 }
 
 /// A plugin's `settingsSections()`, drawn as `Section`s of the page's `Form`.

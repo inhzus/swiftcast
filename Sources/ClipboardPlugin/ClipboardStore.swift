@@ -37,23 +37,40 @@ final class ClipboardStore {
     private var nextUnsavedID: Int64 = -1
 
     /// Most entries kept; older ones are deleted, now and as new ones arrive.
+    /// Saved in `PluginPreferences` as `clipboard = { maxItems = …; }`.
     var maxItems: Int {
         didSet {
-            database.execute(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('max_items', ?)", [.int(Int64(maxItems))])
+            guard maxItems != oldValue else { return }
+            if maxItems != Self.savedMaxItems(preferences) {
+                preferences.set(maxItems == Self.defaultMaxItems ? nil : maxItems, forKey: "maxItems")
+            }
             prune()
         }
     }
 
-    init(database: Database, imageDirectory: URL) {
+    private let preferences: PluginPreferences
+    private var observer: DefaultsObserver?
+
+    init(database: Database, preferences: PluginPreferences, imageDirectory: URL) {
         self.database = database
+        self.preferences = preferences
         self.imageDirectory = imageDirectory
-        maxItems = database.rows("SELECT value FROM settings WHERE key = 'max_items'")
-            .first?["value"].int.map(Int.init) ?? Self.defaultMaxItems
+        maxItems = Self.savedMaxItems(preferences)
         entries = database.rows("""
             SELECT id, kind, text, image_file, width, height, hash, copied_at FROM entries
             ORDER BY copied_at DESC, id DESC
             """).compactMap(Self.entry)
+        // Picks up edits made outside the app; the app's own writes find nothing changed.
+        observer = preferences.observe { [weak self] in
+            guard let self else { return }
+            maxItems = Self.savedMaxItems(self.preferences)
+        }
+    }
+
+    /// The saved size, kept within `maxItemsRange` since the plist can be edited by hand.
+    private static func savedMaxItems(_ preferences: PluginPreferences) -> Int {
+        guard let saved = preferences.int("maxItems") else { return defaultMaxItems }
+        return min(max(saved, maxItemsRange.lowerBound), maxItemsRange.upperBound)
     }
 
     func imageURL(_ file: String) -> URL {

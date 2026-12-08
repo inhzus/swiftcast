@@ -4,7 +4,8 @@ import SwiftCastPluginKit
 /// Clipboard history: keeps the text and images the user copies. Typing "clip" offers a row
 /// that opens the history, where ↩ pastes an entry into the app in front and ⌘↩ copies it.
 ///
-/// Keeps the history in its own database, `clipboard.db`, with images as PNG files beside it.
+/// Keeps the history in its own database, `clipboard.db`, with images as PNG files beside it,
+/// and its history size in the app's preferences.
 @MainActor
 public final class ClipboardPlugin: LauncherPlugin {
     public let id = "clipboard"
@@ -27,7 +28,7 @@ public final class ClipboardPlugin: LauncherPlugin {
         CREATE TABLE IF NOT EXISTS entries (
             id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT, image_file TEXT,
             width INTEGER, height INTEGER, hash TEXT NOT NULL UNIQUE, copied_at REAL NOT NULL);
-        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+        DROP TABLE IF EXISTS settings;
         """
 
     let store: ClipboardStore
@@ -38,11 +39,12 @@ public final class ClipboardPlugin: LauncherPlugin {
     public convenience init() {
         self.init(
             database: .open("clipboard", schema: Self.schema),
+            preferences: PluginPreferences(pluginID: "clipboard"),
             imageDirectory: Database.directory.appending(path: "clipboard"))
     }
 
-    init(database: Database, imageDirectory: URL) {
-        store = ClipboardStore(database: database, imageDirectory: imageDirectory)
+    init(database: Database, preferences: PluginPreferences, imageDirectory: URL) {
+        store = ClipboardStore(database: database, preferences: preferences, imageDirectory: imageDirectory)
         monitor.onCopy = { [weak self] content in self?.record(content) }
     }
 

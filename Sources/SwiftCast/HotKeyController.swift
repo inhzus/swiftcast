@@ -19,6 +19,8 @@ final class HotKeyController {
     private var hotKey: HotKey?
     /// Hotkeys that open plugins' views, by plugin ID; only enabled plugins have one.
     private var viewHotKeys: [String: HotKey] = [:]
+    /// The Settings recorder is listening, so no hotkey is registered.
+    private var isRecording = false
 
     init(settings: AppSettings, host: PluginHost, model: LauncherViewModel) {
         self.settings = settings
@@ -36,8 +38,15 @@ final class HotKeyController {
         registerViewHotKeys()
     }
 
+    /// Registers the saved shortcuts again, after they changed outside the app.
+    func reregister() {
+        guard !isRecording else { return }  // registered again when recording ends
+        start()
+    }
+
     /// While the Settings recorder listens, every hotkey is released so it can be recorded.
     func setRecording(_ recording: Bool) {
+        isRecording = recording
         if recording {
             hotKey = nil
             viewHotKeys = [:]
