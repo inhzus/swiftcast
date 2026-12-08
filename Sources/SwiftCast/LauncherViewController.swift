@@ -38,8 +38,9 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         case hidden
         case empty
         case results(rows: Int)
-        /// A plugin's view: list and preview, always at full height.
-        case view
+        /// A plugin's view, always at full height: the list, beside the selected row's preview
+        /// when the rows have previews.
+        case view(preview: Bool)
     }
     private var cardState = CardState.hidden
     /// What the heading and hints currently show; see `selectionChanged(animated:)`.
@@ -201,18 +202,18 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         let height = Self.height(for: state)
         cardBody.frame = NSRect(x: 0, y: cardContent.bounds.height - height, width: width, height: height)
 
-        let isView = state == .view
+        let (isView, hasPreview) = if case .view(let preview) = state { (true, preview) } else { (false, false) }
         let isResults = if case .results = state { true } else { isView }
         sectionLabel.isHidden = !isResults
         scrollView.isHidden = !isResults
         hintsView.isHidden = !isResults
-        previewView.isHidden = !isView
-        previewDivider.isHidden = !isView
+        previewView.isHidden = !hasPreview
+        previewDivider.isHidden = !hasPreview
         emptyLabel.isHidden = state != .empty
 
         sectionLabel.frame = NSRect(x: 20, y: height - 21, width: 300, height: 15)
         let bodyHeight = max(height - Self.cardHeaderHeight - Self.cardHintsHeight, 0)
-        let listWidth = isView ? Self.viewListWidth : width
+        let listWidth = hasPreview ? Self.viewListWidth : width
         scrollView.frame = NSRect(x: 0, y: Self.cardHintsHeight, width: listWidth, height: bodyHeight)
         previewDivider.frame = NSRect(x: listWidth, y: Self.cardHintsHeight + 8, width: 1, height: max(bodyHeight - 16, 0))
         previewView.frame = NSRect(
@@ -394,7 +395,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
             clearButton.isHidden = !hasQuery
         }
         let state: CardState = if model.openView != nil {
-            model.items.isEmpty ? .empty : .view
+            model.items.isEmpty ? .empty : .view(preview: model.items.contains { $0.result.preview != nil })
         } else if !model.items.isEmpty {
             .results(rows: model.items.count)
         } else {

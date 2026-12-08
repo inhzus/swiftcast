@@ -26,12 +26,18 @@ enum SettingsPage: Hashable {
     case plugin(String)
 }
 
+/// Which page Settings shows; the app sets it to open Settings at a page.
+@MainActor
+@Observable
+final class SettingsNavigation {
+    var page: SettingsPage? = .general
+}
+
 /// The window's own UI state. An observable object rather than `@State`, which is a macro
 /// whose plugin ships only with Xcode, not the Command Line Tools this project builds with.
 @MainActor
 @Observable
 private final class SettingsViewState {
-    var page: SettingsPage? = .general
     var shortcutError: String?
     /// Why a plugin's view shortcut couldn't be set, by plugin ID.
     var viewShortcutErrors: [String: String] = [:]
@@ -55,17 +61,21 @@ struct SettingsView {
     /// Read by the Statistics page.
     let stats: UsageStats
     let actions: SettingsActions
+    @Bindable var navigation: SettingsNavigation
+    @Bindable private var permissions = Permissions.shared
     @Bindable private var state = SettingsViewState()
     @Bindable private var pluginState = PluginSettingsState()
     @Bindable private var statisticsState = StatisticsSettingsState()
 
     var sidebar: some View {
-        List(selection: $state.page) {
+        List(selection: $navigation.page) {
             Label {
                 Text("General")
             } icon: {
                 IconTile(icon: .symbol("gearshape.fill"), tint: .gray, size: 22)
             }
+            // Counts permissions enabled features need but don't have.
+            .badge(missingPermissions.count)
             .tag(SettingsPage.general)
             Label {
                 Text("Statistics")
@@ -91,7 +101,7 @@ struct SettingsView {
 
     @ViewBuilder
     var detail: some View {
-        switch state.page ?? .general {
+        switch navigation.page ?? .general {
         case .general:
             generalPage
         case .statistics:
@@ -106,7 +116,7 @@ struct SettingsView {
 
     /// The shown page's name, for the window title.
     var title: String {
-        switch state.page ?? .general {
+        switch navigation.page ?? .general {
         case .general: "General"
         case .statistics: "Statistics"
         case .plugin(let id): plugins.first { $0.id == id }?.name ?? "Settings"
@@ -115,8 +125,23 @@ struct SettingsView {
 
     private var generalPage: some View {
         Form {
-            PageHeader(title: "SwiftCast", subtitle: Self.version) {
+            PageHeader(title: Self.appName, subtitle: Self.version) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
+            }
+
+            let needs = Permissions.needs(of: enabledPlugins)
+            if !needs.isEmpty {
+                Section {
+                    ForEach(needs, id: \.permission) { need in
+                        PermissionRow(permission: need.permission, uses: need.uses,
+                                      granted: permissions.isGranted(need.permission))
+                    }
+                } header: {
+                    Text("Permissions")
+                } footer: {
+                    Text("Features you turned on need these. Grant them in System Settings → Privacy & Security; a feature without its permission does less or nothing.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
 
             Section {
@@ -227,6 +252,10 @@ struct SettingsView {
                     get: { isEnabled(plugin) },
                     set: { setEnabled($0, plugin.id) }
                 ))
+                ForEach(Permissions.needs(of: [plugin]), id: \.permission) { need in
+                    PermissionRow(permission: need.permission, uses: need.uses,
+                                  granted: permissions.isGranted(need.permission), showsFeature: false)
+                }
             }
             if let viewTitle = plugin.viewTitle {
                 Section {
@@ -252,6 +281,15 @@ struct SettingsView {
             PluginSettingsSections(plugin: plugin, state: pluginState)
         }
         .formStyle(.grouped)
+    }
+
+    private var enabledPlugins: [any LauncherPlugin] {
+        plugins.filter(isEnabled)
+    }
+
+    /// Permissions enabled plugins need that SwiftCast doesn't have.
+    private var missingPermissions: [Permission] {
+        Permissions.needs(of: enabledPlugins).map(\.permission).filter { !permissions.isGranted($0) }
     }
 
     private func isEnabled(_ plugin: any LauncherPlugin) -> Bool {
@@ -311,6 +349,11 @@ struct SettingsView {
         ("2 minutes", 120), ("5 minutes", 300), ("10 minutes", 600),
     ]
 
+    /// "SwiftCast", or "SwiftCast Dev" for a dev build.
+    private static var appName: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "SwiftCast"
+    }
+
     private static var version: String {
         let info = Bundle.main.infoDictionary
         guard let short = info?["CFBundleShortVersionString"] as? String else { return "Development build" }
@@ -365,6 +408,35 @@ private struct PageHeader<Icon: View>: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
+        }
+    }
+}
+
+/// A permission features need: whether SwiftCast has it, which features use it and why, and a
+/// button to grant it in System Settings.
+private struct PermissionRow: View {
+    let permission: Permission
+    let uses: [Permissions.Need.Use]
+    let granted: Bool
+    /// Names the feature before each reason; off on a plugin's own page.
+    var showsFeature = true
+
+    var body: some View {
+        LabeledContent {
+            if granted {
+                Label("Allowed", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                HStack {
+                    Label("Not allowed", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Button("Open System Settings…") { Permissions.openSettings(for: permission) }
+                }
+            }
+        } label: {
+            Text(permission.name)
+            Text(uses.map { showsFeature ? "\($0.plugin): \($0.reason)." : "\($0.reason)." }
+                .joined(separator: "\n"))
         }
     }
 }

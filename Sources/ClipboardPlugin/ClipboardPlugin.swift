@@ -17,6 +17,7 @@ public final class ClipboardPlugin: LauncherPlugin {
     public let defaultViewShortcut: Shortcut? = Shortcut(
         keyCode: 8, modifiers: Shortcut.control | Shortcut.option | Shortcut.shift | Shortcut.command)
     public let resultLimit = 1
+    public let permissions = [PermissionNeed(.accessibility, reason: "To paste entries into the app you’re in")]
 
     /// Longest row title; the preview shows the rest.
     static let titleLength = 120

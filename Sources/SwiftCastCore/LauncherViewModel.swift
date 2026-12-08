@@ -175,6 +175,14 @@ public final class LauncherViewModel {
         let query = query
         if action.effect == .openView, let plugin = plugin(for: item) {
             open(plugin)
+        } else if action.keepsPanelOpen {
+            effects.perform(action.effect)
+            if let plugin = self.plugin(for: item) {
+                plugin.didPerform(action, on: item.result)
+                stats.record(item.result, from: plugin)
+            }
+            // The plugin's rows show what changed; the selection stays on the same row.
+            refresh()
         } else {
             // Hide first so the panel disappears without waiting on the effect or on saving.
             onDismiss()

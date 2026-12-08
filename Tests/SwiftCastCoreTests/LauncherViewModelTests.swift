@@ -86,6 +86,35 @@ struct LauncherViewModelTests {
         #expect(history.entries == ["a"])
     }
 
+    @Test func customEffectClosesThePanelAndLeavesTheActionToThePlugin() {
+        var dismissed = false
+        model.onDismiss = { dismissed = true }
+        first.results = [row("a", actions: [ResultAction("Hide", .custom("hide"))])]
+        model.userEdited("a")
+
+        model.performPrimary()
+        #expect(dismissed)
+        #expect(effects.performed == [.custom("hide")])
+        #expect(first.log == ["didPerform Hide a"])
+    }
+
+    @Test func actionsThatKeepThePanelOpenRefreshInPlace() {
+        var dismissed = false
+        model.onDismiss = { dismissed = true }
+        let toggle = ResultAction("Toggle", .custom("toggle"), keepsPanelOpen: true)
+        first.results = [row("a"), row("b", actions: [toggle])]
+        model.userEdited("x")
+        model.moveSelection(by: 1)
+
+        first.results = [row("b", actions: [toggle]), row("a")]  // the plugin's rows change
+        model.performPrimary()
+        #expect(!dismissed)
+        #expect(effects.performed == [.custom("toggle")])
+        #expect(first.log == ["didPerform Toggle b"])
+        #expect(model.selectedItem?.result.id == "b")
+        #expect(model.selection == 0)
+    }
+
     @Test func openViewShowsTheViewAndRecordsHistoryWithoutAnEffect() {
         var dismissed = false
         model.onDismiss = { dismissed = true }
