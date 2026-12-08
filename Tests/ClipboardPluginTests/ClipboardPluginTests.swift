@@ -241,7 +241,11 @@ final class ClipboardPluginTests {
         #expect(plugin.viewResults(for: "").count == 2)
         plugin.setSetting("maxItems", to: .int(0))
         #expect(plugin.store.maxItems == 1)
-        #expect(plugin.settingsSections()[0].rows[0].control == .number(1, range: 1...1000))
+        #expect(plugin.settingsSections()[0].rows[0].control == .number(1, range: 1...999_999))
+        plugin.setSetting("maxItems", to: .int(999_999))
+        #expect(plugin.store.maxItems == 999_999)
+        plugin.setSetting("maxItems", to: .int(1_000_000))
+        #expect(plugin.store.maxItems == 999_999)
     }
 
     @Test func titleIsFirstLineCut() {
