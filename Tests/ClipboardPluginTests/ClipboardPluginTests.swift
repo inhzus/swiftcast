@@ -168,6 +168,36 @@ struct ClipboardPluginTests {
         #expect(plugin.viewResults(for: "nothing").isEmpty)
     }
 
+    @Test func searchIgnoresCaseAndAccents() {
+        let plugin = makePlugin()
+        plugin.add(.text("Café au lait"))
+        plugin.add(.text("plain"))
+        for query in ["cafe", "CAFÉ", "Café au", " lait "] {
+            #expect(plugin.viewResults(for: query).map(\.title) == ["Café au lait"], "\(query)")
+        }
+    }
+
+    @Test func clearedHistoryDoesNotShowOldRows() {
+        let plugin = makePlugin()
+        plugin.add(.text("old"))
+        #expect(plugin.viewResults(for: "").map(\.title) == ["old"])
+        plugin.performSettingsAction("clearHistory")
+        plugin.add(.text("new"))
+        #expect(plugin.viewResults(for: "").map(\.title) == ["new"])
+    }
+
+    @Test func previewDetailIsAskedForTheSelectedRow() throws {
+        let plugin = makePlugin()
+        plugin.add(.image(ClipboardStoreTests.png(width: 4, height: 2)))
+        plugin.add(.text("héllo"))
+        let rows = plugin.viewResults(for: "")
+        #expect(rows.allSatisfy { $0.previewDetail == nil })
+        let text = try #require(plugin.previewDetail(for: rows[0]))
+        #expect(text.hasPrefix("5 characters · Copied "))
+        let image = try #require(plugin.previewDetail(for: rows[1]))
+        #expect(image.hasPrefix("4×2 · Copied "))
+    }
+
     @Test func maxItemsSettingPrunes() {
         let plugin = makePlugin()
         for text in ["a", "b", "c"] { plugin.add(.text(text)) }
