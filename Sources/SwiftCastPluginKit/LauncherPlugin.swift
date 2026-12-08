@@ -45,6 +45,10 @@ public protocol LauncherPlugin: AnyObject {
     /// Rows of the plugin's own view for `query`, best first, drawn as a list with the selected
     /// row's `preview` beside it. Like `results(for:)`, runs on every keystroke.
     func viewResults(for query: String) -> [ResultItem]
+    /// The grey line below the preview of `item`, the selected row of the plugin's view. Asked
+    /// only for the selected row, so it suits text that's costly to work out for every row
+    /// (such as how long ago something happened). By default, the row's `previewDetail`.
+    func previewDetail(for item: ResultItem) -> String?
     /// Called when the user turns the plugin off; it should stop any background work. It's
     /// activated again if turned back on.
     func deactivate()
@@ -71,6 +75,7 @@ public extension LauncherPlugin {
     var tracksItemStatistics: Bool { false }
     func activate(_ context: PluginContext) async {}
     func viewResults(for query: String) -> [ResultItem] { [] }
+    func previewDetail(for item: ResultItem) -> String? { item.previewDetail }
     func deactivate() {}
     func panelDidShow() {}
     func didPerform(_ action: ResultAction, on item: ResultItem) {}

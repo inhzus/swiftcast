@@ -1,17 +1,24 @@
 import AppKit
 import SwiftCastPluginKit
 
-/// The results list: a fixed pool of row views, created once.
+/// The results list: a small pool of row views, created up front and reused.
 ///
-/// Plugins cap their results (`LauncherPlugin.resultLimit`), so search never needs more
-/// rows than the pool starts with. Updating it sets the content of rows whose item changed and
-/// hides the rest, so no views are created or torn down while the user types. A plugin's view
-/// can list more; the pool grows for it once and keeps the extra rows. One highlight view
-/// behind the rows marks the selection, and slides when the selection moves.
+/// The list is sized for every item, but only the rows in (or near) the visible part of the
+/// scroll view have views: item `i` is drawn by pool row `i % pool.count`, so as the list
+/// scrolls, rows that stay on screen keep their content and only the rows coming into view
+/// are set. Plugins cap their search results (`LauncherPlugin.resultLimit`), so search shows
+/// every item with the rows the pool starts with; a plugin's view can list hundreds of items
+/// and still sets only about a screenful of rows. No views are created or torn down while
+/// the user types. One highlight view behind the rows marks the selection, and slides when the
+/// selection moves.
 final class ResultsListView: NSView {
     static let rowHeight: CGFloat = 44
     static let rowSpacing: CGFloat = 2
     static let inset: CGFloat = 8
+    /// Rows set beyond each edge of the visible part, so a short scroll shows rows already set.
+    private static let overscan = 2
+    /// Height assumed visible before the scroll view has been laid out at its final size.
+    private static let fallbackVisibleHeight: CGFloat = 800
 
     /// A row's content: the plugin's item, and the global shortcut that does the same as ↩
     /// on it, if any, shown at the trailing edge.
@@ -30,10 +37,12 @@ final class ResultsListView: NSView {
         inset * 2 + CGFloat(rows) * rowHeight + CGFloat(max(rows - 1, 0)) * rowSpacing
     }
 
-    private var rows: [ResultRowView] = []
+    private var pool: [ResultRowView] = []
+    private var items: [Row] = []
     private let highlight = SelectionHighlight()
-    private var count = 0
     private var selectedIndex: Int?
+    /// The items that have row views now.
+    private var tiled: Range<Int> = 0..<0
 
     init(capacity: Int) {
         super.init(frame: .zero)
@@ -55,44 +64,93 @@ final class ResultsListView: NSView {
 
     private func addRows(_ count: Int) {
         for _ in 0..<count {
-            let index = rows.count
             let row = ResultRowView()
             row.isHidden = true
-            row.onClick = { [unowned self] in onClick(index) }
-            row.frame = rowFrame(at: index)
-            rows.append(row)
+            row.onClick = { [unowned self, unowned row] in onClick(row.index) }
+            pool.append(row)
             addSubview(row)
         }
     }
 
     /// Shows `items`, touching only rows whose content changed.
     func update(_ items: [Row]) {
-        if items.count > rows.count { addRows(items.count - rows.count) }
-        let newCount = items.count
-        for index in 0..<newCount {
-            rows[index].configure(with: items[index])
-            rows[index].isHidden = false
-        }
-        for index in newCount..<max(count, newCount) {
-            rows[index].isHidden = true
-        }
-        count = newCount
-        let height = Self.height(forRows: newCount)
+        self.items = items
+        let height = Self.height(forRows: items.count)
         if frame.height != height {
             setFrameSize(NSSize(width: frame.width, height: height))
         }
+        tile(force: true)
+    }
+
+    // MARK: - Tiling
+
+    override func viewWillMove(toSuperview newSuperview: NSView?) {
+        super.viewWillMove(toSuperview: newSuperview)
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        guard let clip = superview as? NSClipView else { return }
+        clip.postsBoundsChangedNotifications = true
+        clip.postsFrameChangedNotifications = true
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(visibleAreaChanged), name: name, object: clip)
+        }
+    }
+
+    @objc private func visibleAreaChanged() {
+        tile(force: false)
+    }
+
+    /// The items in or near the visible part of the list.
+    private func visibleItems() -> Range<Int> {
+        guard !items.isEmpty else { return 0..<0 }
+        let visible = (superview as? NSClipView)?.bounds ?? bounds
+        let top = visible.minY
+        let bottom = top + max(visible.height, Self.fallbackVisibleHeight)
+        let stride = Self.rowHeight + Self.rowSpacing
+        let first = max(Int(floor((top - Self.inset) / stride)) - Self.overscan, 0)
+        let last = min(Int(ceil((bottom - Self.inset) / stride)) + Self.overscan, items.count)
+        return first..<max(first, last)
+    }
+
+    /// Gives the visible items row views, and hides the rest of the pool. `force` sets every
+    /// visible row (the items changed); otherwise only rows that came into view (a scroll).
+    private func tile(force: Bool) {
+        let range = visibleItems()
+        guard force || range != tiled else { return }
+        if range.count > pool.count { addRows(range.count - pool.count) }
+        var used = Set<Int>()
+        for index in range {
+            let slot = index % pool.count
+            used.insert(slot)
+            let row = pool[slot]
+            if force || row.index != index || row.isHidden {
+                row.index = index
+                row.configure(with: items[index])
+                let frame = rowFrame(at: index)
+                if row.frame != frame { row.frame = frame }
+                if row.isHidden { row.isHidden = false }
+            }
+        }
+        for (slot, row) in pool.enumerated() where !used.contains(slot) && !row.isHidden {
+            row.isHidden = true
+        }
+        tiled = range
     }
 
     /// Highlights row `index`, sliding the highlight there when `animated` (the selection
     /// moved) or jumping when not (new results replaced the rows).
     func select(_ index: Int?, animated: Bool) {
-        let index = index.flatMap { $0 < count ? $0 : nil }
+        let index = index.flatMap { $0 < items.count ? $0 : nil }
         guard let index else {
             highlight.isHidden = true
             selectedIndex = nil
             return
         }
-        let target = rows[index].frame
+        let target = rowFrame(at: index)
         if animated && !highlight.isHidden && highlight.frame != target {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.12
@@ -128,7 +186,9 @@ final class ResultsListView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let index = rows.prefix(count).firstIndex(where: { $0.frame.contains(point) }) {
+        let stride = Self.rowHeight + Self.rowSpacing
+        let index = Int(floor((point.y - Self.inset) / stride))
+        if items.indices.contains(index), rowFrame(at: index).contains(point) {
             onHover(index)
         }
     }
@@ -142,10 +202,10 @@ final class ResultsListView: NSView {
     }
 
     private func layoutRows() {
-        for (index, row) in rows.enumerated() {
-            row.frame = rowFrame(at: index)
+        for row in pool where !row.isHidden {
+            row.frame = rowFrame(at: row.index)
         }
-        if let selectedIndex { highlight.frame = rows[selectedIndex].frame }
+        if let selectedIndex { highlight.frame = rowFrame(at: selectedIndex) }
     }
 
     private func rowFrame(at index: Int) -> NSRect {
@@ -167,6 +227,8 @@ private final class ResultRowView: NSView {
     private static let matchFont = NSFont.systemFont(ofSize: 14, weight: .bold)
 
     var onClick: () -> Void = {}
+    /// The item this row shows.
+    var index = 0
 
     private let icon = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")

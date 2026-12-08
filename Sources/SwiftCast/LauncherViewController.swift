@@ -422,8 +422,8 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         let index = model.items.indices.contains(model.selection) ? model.selection : nil
         resultsList.select(index, animated: animated && isPresented)
         guard let item = model.selectedItem else { return }
-        if model.openView != nil {
-            previewView.show(item.result.preview, detail: item.result.previewDetail)
+        if let view = model.openView {
+            previewView.show(item.result.preview, detail: view.previewDetail(for: item.result))
         }
         let plugin = model.plugin(for: item)
         let label = if let view = model.openView {
@@ -549,9 +549,17 @@ private final class KeyHintsView: NSView {
 
 /// The selected row's preview in a plugin's view: text in a scrollable, selectable view, or an
 /// image scaled to fit, with a grey detail line below.
+///
+/// Images are shrunk to the preview's size off the main thread and kept, since copied
+/// screenshots can be megabytes, and decoding one at full size stalls each selection move.
 private final class PreviewView: NSView {
     private static let padding: CGFloat = 16
     private static let detailHeight: CGFloat = 16
+    private static let images: NSCache<NSURL, NSImage> = {
+        let cache = NSCache<NSURL, NSImage>()
+        cache.countLimit = 50
+        return cache
+    }()
 
     private let textScroll = NSTextView.scrollableTextView()
     private let imageView = NSImageView()
@@ -592,7 +600,7 @@ private final class PreviewView: NSView {
             textView.scrollToBeginningOfDocument(nil)
             imageView.image = nil
         case .image(let url):
-            imageView.image = NSImage(contentsOf: url)
+            showImage(at: url)
             textView.string = ""
         case nil:
             imageView.image = nil
@@ -600,6 +608,39 @@ private final class PreviewView: NSView {
         }
         textScroll.isHidden = if case .text = preview { false } else { true }
         imageView.isHidden = if case .image = preview { false } else { true }
+    }
+
+    private func showImage(at url: URL) {
+        if let image = Self.images.object(forKey: url as NSURL) {
+            imageView.image = image
+            return
+        }
+        imageView.image = nil
+        let scale = window?.backingScaleFactor ?? 2
+        let maxPixels = Int(max(bounds.width, bounds.height, 400) * scale)
+        Task { [weak self] in
+            let thumbnail = await Task.detached(priority: .userInitiated) {
+                Self.thumbnail(of: url, maxPixels: maxPixels)
+            }.value
+            guard let thumbnail else { return }
+            let image = NSImage(cgImage: thumbnail, size: NSSize(
+                width: CGFloat(thumbnail.width) / scale, height: CGFloat(thumbnail.height) / scale))
+            Self.images.setObject(image, forKey: url as NSURL)
+            // The selection may have moved on while it was decoding.
+            guard let self, shown == .image(url) else { return }
+            imageView.image = image
+        }
+    }
+
+    /// The image at `url`, decoded at most `maxPixels` on its longer side.
+    nonisolated private static func thumbnail(of url: URL, maxPixels: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        ] as CFDictionary)
     }
 
     override func layout() {

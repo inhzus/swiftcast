@@ -78,50 +78,101 @@ public final class ClipboardPlugin: LauncherPlugin {
 
     /// Entries newest first; text ones whose text contains `query`, and images for an empty
     /// query or one "image" starts with.
+    ///
+    /// Runs on every keystroke over the whole history, so each entry's row and search text
+    /// are made once and kept (an entry's content never changes), and the age, which changes,
+    /// is left to `previewDetail(for:)`.
     public func viewResults(for query: String) -> [ResultItem] {
-        let query = query.trimmingCharacters(in: .whitespaces)
-        let now = Date()
-        return store.entries.compactMap { entry in
-            switch entry.content {
-            case .text(let text):
-                guard query.isEmpty || text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        let query = Self.folded(query.trimmingCharacters(in: .whitespaces))
+        let matchesImages = query.isEmpty || "image".hasPrefix(query)
+        let rows = store.entries.compactMap { entry -> ResultItem? in
+            let cached = cached(entry)
+            if let searchText = cached.searchText {
+                guard query.isEmpty || searchText.range(of: query, options: .literal).location != NSNotFound
                 else { return nil }
-            case .image:
-                guard query.isEmpty || "image".hasPrefix(query.lowercased()) else { return nil }
+            } else {
+                guard matchesImages else { return nil }
             }
-            return item(for: entry, now: now)
+            return cached.item
         }
+        // Drop deleted entries now and then, rather than tracking every deletion.
+        if cache.count > store.entries.count + 100 {
+            let ids = Set(store.entries.map(\.id))
+            cache = cache.filter { ids.contains($0.key) }
+        }
+        return rows
     }
 
-    func item(for entry: ClipboardStore.Entry, now: Date) -> ResultItem {
-        let age = relativeTime.localizedString(for: entry.copiedAt, relativeTo: now)
+    /// `text` with case and diacritics removed, so a literal search of it matches regardless.
+    private static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// "142 characters · Copied 3 minutes ago", for the selected row only: formatting the age
+    /// of every entry on every keystroke costs more than all the other work.
+    public func previewDetail(for item: ResultItem) -> String? {
+        guard let id = Int64(item.id), let entry = store.entries.first(where: { $0.id == id }) else { return nil }
+        let age = relativeTime.localizedString(for: entry.copiedAt, relativeTo: Date())
         switch entry.content {
         case .text(let text):
             let count = text.count
-            return ResultItem(
+            return "\(count) character\(count == 1 ? "" : "s") · Copied \(age)"
+        case .image(_, let width, let height):
+            return "\(width)×\(height) · Copied \(age)"
+        }
+    }
+
+    /// An entry's row and, for text, its folded text to search.
+    private struct Cached {
+        /// The entry's hash: IDs are reused once the history is cleared.
+        var hash: String
+        var item: ResultItem
+        var searchText: NSString?
+    }
+
+    /// Entries' rows already made, by entry ID.
+    private var cache: [Int64: Cached] = [:]
+
+    private func cached(_ entry: ClipboardStore.Entry) -> Cached {
+        if let cached = cache[entry.id], cached.hash == entry.hash { return cached }
+        let searchText: NSString? = if case .text(let text) = entry.content { Self.folded(text) as NSString } else { nil }
+        let cached = Cached(hash: entry.hash, item: item(for: entry), searchText: searchText)
+        cache[entry.id] = cached
+        return cached
+    }
+
+    func item(for entry: ClipboardStore.Entry) -> ResultItem {
+        let item: ResultItem
+        switch entry.content {
+        case .text(let text):
+            item = ResultItem(
                 id: String(entry.id),
                 title: Self.title(for: text),
                 icon: .symbol("doc.text"),
                 actions: [ResultAction("Paste", .paste(text)), ResultAction("Copy", .copy(text))],
-                preview: .text(text),
-                previewDetail: "\(count) character\(count == 1 ? "" : "s") · Copied \(age)")
+                preview: .text(text))
         case .image(let file, let width, let height):
             let url = store.imageURL(file)
-            return ResultItem(
+            item = ResultItem(
                 id: String(entry.id),
                 title: "Image \(width)×\(height)",
                 icon: .symbol("photo"),
                 actions: [ResultAction("Paste", .pasteImage(url)), ResultAction("Copy", .copyImage(url))],
-                preview: .image(url),
-                previewDetail: "\(width)×\(height) · Copied \(age)")
+                preview: .image(url))
         }
+        return item
     }
 
     /// The first line with text, trimmed and cut to `titleLength`.
     static func title(for text: String) -> String {
-        let line = text.split(whereSeparator: \.isNewline)
-            .lazy.map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty } ?? ""
+        // Scans line by line rather than splitting all of a long text.
+        var line = ""
+        var rest = text[...]
+        while line.isEmpty && !rest.isEmpty {
+            let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
+            line = rest[..<end].trimmingCharacters(in: .whitespaces)
+            rest = end == rest.endIndex ? rest[end...] : rest[rest.index(after: end)...]
+        }
         return line.count > titleLength ? String(line.prefix(titleLength)) + "…" : line
     }
 
