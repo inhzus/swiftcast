@@ -5,9 +5,10 @@
 Needs Xcode 26 or its Command Line Tools (the macOS 26 SDK).
 
 ```sh
+scripts/make-dev-cert.sh         # once per Mac: a signing certificate for dev builds
 scripts/test.sh                  # run the tests
-scripts/bundle.sh                # build a universal build/SwiftCast.app
-open build/SwiftCast.app --args --show
+scripts/bundle.sh                # build a universal "build/SwiftCast Dev.app"
+open "build/SwiftCast Dev.app" --args --show
 ```
 
 `--show` opens the launcher at startup and `--settings` opens Settings. Set
@@ -19,6 +20,22 @@ the three older files kept as `swiftcast.1.log` to `swiftcast.3.log`; Settings â
 in Finder. The same lines go to the unified log:
 `log stream --predicate 'subsystem == "io.zunish.swiftcast"'`. Never log what the user types or
 copies.
+
+### Dev and release builds
+
+`scripts/bundle.sh` builds **SwiftCast Dev** by default: bundle ID `io.zunish.swiftcast.dev`,
+so it keeps its own settings, data folder (`~/Library/Application Support/io.zunish.swiftcast.dev`),
+log subsystem and permission grants, and runs beside an installed SwiftCast without touching
+it. `FLAVOR=release scripts/bundle.sh` builds `build/SwiftCast.app` with the real ID, as
+`scripts/package.sh` and CI do.
+
+macOS remembers a permission grant by the app's signing identity. An ad-hoc signature
+changes with every build, so its grants would be lost on each rebuild. `scripts/make-dev-cert.sh`
+puts a self-signed "SwiftCast Development" certificate in your login keychain, and
+`bundle.sh` signs dev builds with it, so you grant SwiftCast Dev Full Disk Access and
+Accessibility once and they survive every rebuild. The certificate stays on your Mac; it is
+not the release certificate. `scripts/reset-dev-permissions.sh` forgets the dev build's
+grants, to test first-run prompts.
 
 The icon is drawn by `scripts/make-icon.swift`; run `scripts/make-icon.sh` to regenerate
 `Resources/AppIcon.icns`.
@@ -87,6 +104,10 @@ certificate gives every release the same designated requirement, and the grant c
 `scripts/make-signing-cert.sh` creates the certificate once and prints the commands that
 upload it as the secrets above. The certificate is kept in 1Password as "SwiftCast release
 signing certificate".
+
+The next step is a Developer ID certificate with notarization: its designated requirement
+names the team rather than one certificate, so it survives renewals, and Gatekeeper stops
+warning. Moving to it costs every user one re-grant, so do it once.
 
 Never commit the `.p12`. Anyone with its private key can sign a binary that macOS treats as
 SwiftCast and gives SwiftCast's permissions to. A new certificate makes every user re-grant
