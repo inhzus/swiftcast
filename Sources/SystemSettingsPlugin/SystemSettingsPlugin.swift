@@ -12,7 +12,7 @@ public final class SystemSettingsPlugin: LauncherPlugin {
     public let id = "systemSettings"
     public let name = "System Settings"
     public let summary = "Finds System Settings panes and the settings inside them, and opens them."
-    public let icon = ResultIcon.symbol("gearshape")
+    public let icon = ResultIcon.tile("gearshape.fill", .gray)
     public let sectionTitle = "System Settings"
     public let resultLimit = 8
     public let tracksItemStatistics = true
