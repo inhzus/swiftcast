@@ -5,6 +5,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+scripts/make-emoji-data.sh
+
 PLUGINS="$(dirname "$(xcrun --find swift)")/../lib/swift/host/plugins/testing"
 if [[ -d "$PLUGINS" ]]; then
     exec swift test -Xswiftc -plugin-path -Xswiftc "$PLUGINS" "$@"
