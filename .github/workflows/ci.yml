@@ -16,6 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
+      - name: Generate emoji data
+        run: scripts/make-emoji-data.sh
       - name: Test
         run: scripts/test.sh
       - name: Bundle

@@ -42,7 +42,7 @@ The Emoji feature's list of emoji, their order and groups come from Unicode's
 [`emoji-test.txt`](https://unicode.org/Public/emoji/16.0/emoji-test.txt), and their names and
 keywords from the [Unicode CLDR](https://cldr.unicode.org) annotations
 ([cldr-json](https://github.com/unicode-org/cldr-json)). `scripts/make-emoji-data.swift`
-turns them into the files in `Sources/EmojiPlugin/Resources`.
+turns them into the files in `Sources/EmojiPlugin/Resources` at build time.
 
 ```
 UNICODE LICENSE V3

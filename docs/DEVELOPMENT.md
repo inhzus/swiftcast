@@ -11,6 +11,11 @@ scripts/bundle.sh                # build a universal "build/SwiftCast Dev.app"
 open "build/SwiftCast Dev.app" --args --show
 ```
 
+`scripts/test.sh` and `scripts/bundle.sh` first generate the Emoji plugin's data with
+`scripts/make-emoji-data.sh`, which isn't in git. The first run needs a network connection, and
+if the download fails the build fails. Later runs skip it while the data is up to date. Before
+a plain `swift build` or building in Xcode, run `scripts/make-emoji-data.sh` once.
+
 `--show` opens the launcher at startup and `--settings` opens Settings. Set
 `SWIFTCAST_PERF=1` to log open and keystroke latency to stderr.
 
@@ -52,7 +57,7 @@ Every feature is a plugin, a SwiftPM target with a clear border:
 | `ClipboardPlugin` | Clipboard history: pasteboard monitor, store, its own view | `SwiftCastPluginKit` |
 | `SystemSettingsPlugin` | System Settings panes and the items inside them, read from the Settings extensions in `/System/Library/ExtensionKit/Extensions` | `SwiftCastPluginKit` |
 | `MenuBarPlugin` | Menu bar apps: shows and hides apps' menu bar icons by changing macOS 27's list in Control Center's preferences (learned from [ClearBar](https://github.com/limingming66/clear-bar); see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)) | `SwiftCastPluginKit` |
-| `EmojiPlugin` | Emoji picker: a grid of emoji, recently used first, searched by name and keyword in English and the user's languages. Its data (`Sources/EmojiPlugin/Resources`) is generated from Unicode's emoji list and CLDR by `scripts/make-emoji-data.sh` | `SwiftCastPluginKit` |
+| `EmojiPlugin` | Emoji picker: a grid of emoji, recently used first, searched by name and keyword in English and the user's languages. Its data (`Sources/EmojiPlugin/Resources`) is generated from Unicode's emoji list and CLDR by `scripts/make-emoji-data.sh` at build time (not in git) | `SwiftCastPluginKit` |
 | `SwiftCastCore` | Host logic without UI: the launcher view model, `PluginHost` (which plugins are on, their lifecycle), shortcut rules, search history, usage, ranking across plugins | `SwiftCastPluginKit` |
 | `SwiftCast` | The AppKit app: panel (`PanelController`), hotkeys (`HotKeyController`), settings window, carrying out effects | all of the above |
 
