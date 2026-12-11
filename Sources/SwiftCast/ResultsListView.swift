@@ -332,8 +332,8 @@ private final class ResultRowView: NSView {
     }
 }
 
-/// The rounded highlight behind the selected row.
-private final class SelectionHighlight: NSView {
+/// The rounded highlight behind the selected row or cell.
+final class SelectionHighlight: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true

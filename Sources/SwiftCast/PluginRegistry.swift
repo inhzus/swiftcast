@@ -1,6 +1,7 @@
 import AppsPlugin
 import CalculatorPlugin
 import ClipboardPlugin
+import EmojiPlugin
 import MenuBarPlugin
 import SwiftCastPluginKit
 import SystemSettingsPlugin
@@ -16,6 +17,7 @@ enum PluginRegistry {
             SystemSettingsPlugin(),
             MenuBarPlugin(),
             ClipboardPlugin(),
+            EmojiPlugin(),
         ]
     }
 }

@@ -29,6 +29,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/SwiftCast" "$APP/Contents/MacOS/SwiftCast"
 cp Resources/Info.plist "$PLIST"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Plugins' resource bundles (such as the Emoji plugin's names), which they look for here.
+for bundle in "$BIN_DIR"/*.bundle; do
+    cp -R "$bundle" "$APP/Contents/Resources/"
+done
 
 if [[ -n "${VERSION:-}" ]]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
