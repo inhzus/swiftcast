@@ -280,6 +280,8 @@ private final class ResultRowView: NSView {
         case .symbol(let name):
             NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 22, weight: .regular))
+        case .tile(let name, let tint):
+            TileIcon.image(symbol: name, tint: tint)
         }
     }
 

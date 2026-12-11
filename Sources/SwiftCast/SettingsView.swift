@@ -375,18 +375,24 @@ struct IconTile: View {
                 .resizable()
                 .frame(width: size, height: size)
         case .symbol(let name):
-            RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-                .fill(tint.gradient)
-                .frame(width: size, height: size)
-                .overlay {
-                    Image(systemName: name)
-                        .font(.system(size: size * 0.55, weight: .medium))
-                        .foregroundStyle(.white)
-                }
-                // App icons are drawn inset in their canvas; match their visual size.
-                .padding(size * 0.08)
-                .frame(width: size, height: size)
+            tile(name, tint)
+        case .tile(let name, let tint):
+            tile(name, Color(nsColor: tint.color))
         }
+    }
+
+    private func tile(_ name: String, _ tint: Color) -> some View {
+        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+            .fill(tint.gradient)
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: name)
+                    .font(.system(size: size * 0.55, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+            // App icons are drawn inset in their canvas; match their visual size.
+            .padding(size * 0.08)
+            .frame(width: size, height: size)
     }
 }
 

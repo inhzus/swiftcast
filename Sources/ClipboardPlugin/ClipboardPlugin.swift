@@ -11,7 +11,7 @@ public final class ClipboardPlugin: LauncherPlugin {
     public let id = "clipboard"
     public let name = "Clipboard History"
     public let summary = "Keeps the text and images you copy; type “clip” to browse them; ↩ pastes, ⌘↩ copies."
-    public let icon = ResultIcon.symbol("doc.on.clipboard")
+    public let icon = ResultIcon.tile("list.clipboard.fill", .blue)
     public let sectionTitle = "Clipboard"
     public let viewTitle: String? = "Clipboard History"
     /// ⌃⌥⇧⌘C.
@@ -150,7 +150,7 @@ public final class ClipboardPlugin: LauncherPlugin {
             item = ResultItem(
                 id: String(entry.id),
                 title: Self.title(for: text),
-                icon: .symbol("doc.text"),
+                icon: .tile("doc.text.fill", .blue),
                 actions: [ResultAction("Paste", .paste(text)), ResultAction("Copy", .copy(text))],
                 preview: .text(text))
         case .image(let file, let width, let height):
@@ -158,7 +158,7 @@ public final class ClipboardPlugin: LauncherPlugin {
             item = ResultItem(
                 id: String(entry.id),
                 title: "Image \(width)×\(height)",
-                icon: .symbol("photo"),
+                icon: .tile("photo.fill", .pink),
                 actions: [ResultAction("Paste", .pasteImage(url)), ResultAction("Copy", .copyImage(url))],
                 preview: .image(url))
         }

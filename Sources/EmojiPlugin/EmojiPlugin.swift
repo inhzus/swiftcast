@@ -12,7 +12,7 @@ public final class EmojiPlugin: LauncherPlugin {
     public let id = "emoji"
     public let name = "Emoji"
     public let summary = "Type “emoji” to pick one; search in English or your language; ↩ pastes, ⌘↩ copies."
-    public let icon = ResultIcon.symbol("face.smiling")
+    public let icon = ResultIcon.tile("face.smiling.inverse", .orange)
     public let sectionTitle = "Emoji"
     public let viewTitle: String? = "Emoji"
     public let viewLayout = ViewLayout.grid
