@@ -5,7 +5,7 @@
 <h1 align="center">SwiftCast</h1>
 
 <p align="center">
-  A fast, native macOS launcher: apps, quick math, clipboard history and menu bar apps.
+  A fast, native macOS launcher: apps, quick math, clipboard history, emoji and menu bar apps.
   <br>
   <a href="https://github.com/inhzus/swiftcast/actions/workflows/ci.yml"><img src="https://github.com/inhzus/swiftcast/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/inhzus/swiftcast/releases/latest"><img src="https://img.shields.io/github/v/release/inhzus/swiftcast" alt="Release"></a>
@@ -14,7 +14,7 @@
 
 Press a shortcut, type a few letters, press ↩. SwiftCast is built for latency and has no
 dependencies. It needs no special permissions, except Accessibility access to paste from
-clipboard history and Full Disk Access to show and hide menu bar apps. Settings → General
+clipboard history or the emoji picker and Full Disk Access to show and hide menu bar apps. Settings → General
 lists what the features you turned on need, and whether SwiftCast has it.
 
 ## Features
@@ -22,6 +22,9 @@ lists what the features you turned on need, and whether SwiftCast has it.
 - **Apps.** Fuzzy search by prefix, initials (`vsc` → Visual Studio Code) or scattered letters.
 - **Quick math.** Arithmetic, percentages, functions and unit conversions.
 - **Clipboard history.** Text and images you copy, searchable; open it with ⌃⌥⇧⌘C. ↩ pastes into the app you're in, ⌘↩ just copies.
+- **Emoji.** Type "emoji" and press ↩ for a grid of emoji, the ones you used lately first.
+  Search by name or keyword in English or your language (`fire`, `笑哭`), move with the arrow
+  keys, and press ↩ to paste into the app you're in (it stays on the clipboard), ⌘↩ to just copy.
 - **Menu bar apps.** Type "menu bar" to list every app that can show icons in the menu bar,
   and press ↩ to show or hide one; the list stays open so you can change several. At its
   top, **Hide Menu Bar Apps** hides them all at once and **Restore Menu Bar Apps** brings

@@ -26,6 +26,8 @@ public protocol LauncherPlugin: AnyObject {
     /// Heading and search placeholder of the plugin's own view (see `Effect.openView`), e.g.
     /// "Clipboard History". `nil` when it has no view.
     var viewTitle: String? { get }
+    /// How the plugin's view draws its rows: a list (the default) or a grid of glyphs.
+    var viewLayout: ViewLayout { get }
     /// Global shortcut that opens the plugin's view, until the user changes it in Settings.
     /// `nil` for none.
     var defaultViewShortcut: Shortcut? { get }
@@ -71,6 +73,7 @@ public protocol LauncherPlugin: AnyObject {
 
 public extension LauncherPlugin {
     var viewTitle: String? { nil }
+    var viewLayout: ViewLayout { .list }
     var defaultViewShortcut: Shortcut? { nil }
     var tracksItemStatistics: Bool { false }
     func activate(_ context: PluginContext) async {}
@@ -84,6 +87,16 @@ public extension LauncherPlugin {
     func setSetting(_ id: String, to value: SettingsValue) {}
     func performSettingsAction(_ id: String) {}
     var permissions: [PermissionNeed] { [] }
+}
+
+/// How a plugin's view draws its rows.
+public enum ViewLayout: Sendable {
+    /// One row per item, beside the selected row's `preview` when rows have one; ↑/↓ move.
+    case list
+    /// A grid of cells, each drawing the row's `title` large (a glyph, such as an emoji); the
+    /// arrow keys move across it. The selected row's `previewDetail(for:)` is shown below the
+    /// grid instead of a preview.
+    case grid
 }
 
 /// What the app offers a plugin.

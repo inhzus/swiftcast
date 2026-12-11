@@ -41,6 +41,8 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         /// A plugin's view, always at full height: the list, beside the selected row's preview
         /// when the rows have previews.
         case view(preview: Bool)
+        /// A plugin's view laid out as a grid (`ViewLayout.grid`), at full height.
+        case grid
     }
     private var cardState = CardState.hidden
     /// What the heading and hints currently show; see `selectionChanged(animated:)`.
@@ -62,6 +64,10 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     private var presentation = 0
 
     private let resultsList: ResultsListView
+    private let resultsGrid = ResultsGridView()
+    private let gridScrollView = NSScrollView()
+    /// The selected cell's name, left of the key hints, in a grid view.
+    private let gridDetailLabel = NSTextField(labelWithString: "")
     private var card = NSView()
     private var cardContent = NSView()
     private let cardBody = NSView()
@@ -97,7 +103,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         case .empty: emptyCardHeight
         case .results(let rows):
             cardHeaderHeight + ResultsListView.height(forRows: min(rows, maxVisibleRows)) + cardHintsHeight
-        case .view: maxCardHeight
+        case .view, .grid: maxCardHeight
         }
     }
 
@@ -177,9 +183,18 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         }
 
         scrollView.documentView = resultsList
-        scrollView.drawsBackground = false
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
+        resultsGrid.frame = NSRect(x: 0, y: 0, width: Self.width, height: 0)
+        resultsGrid.onClick = resultsList.onClick
+        resultsGrid.onHover = resultsList.onHover
+        gridScrollView.documentView = resultsGrid
+        for scroll in [scrollView, gridScrollView] {
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+        }
+        gridDetailLabel.font = .systemFont(ofSize: 12)
+        gridDetailLabel.textColor = .secondaryLabelColor
+        gridDetailLabel.lineBreakMode = .byTruncatingTail
 
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
@@ -190,7 +205,8 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         // card animates to a new height its content is revealed or clipped, never stretched.
         cardBody.autoresizingMask = [.width, .minYMargin]
         previewDivider.boxType = .separator
-        for view in [sectionLabel, scrollView, previewDivider, previewView, emptyLabel, hintsView] as [NSView] {
+        for view in [sectionLabel, scrollView, gridScrollView, previewDivider, previewView, emptyLabel, hintsView,
+                     gridDetailLabel] as [NSView] {
             cardBody.addSubview(view)
         }
         cardContent.addSubview(cardBody)
@@ -203,10 +219,13 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         cardBody.frame = NSRect(x: 0, y: cardContent.bounds.height - height, width: width, height: height)
 
         let (isView, hasPreview) = if case .view(let preview) = state { (true, preview) } else { (false, false) }
+        let isGrid = state == .grid
         let isResults = if case .results = state { true } else { isView }
-        sectionLabel.isHidden = !isResults
+        sectionLabel.isHidden = !(isResults || isGrid)
         scrollView.isHidden = !isResults
-        hintsView.isHidden = !isResults
+        gridScrollView.isHidden = !isGrid
+        gridDetailLabel.isHidden = !isGrid
+        hintsView.isHidden = !(isResults || isGrid)
         previewView.isHidden = !hasPreview
         previewDivider.isHidden = !hasPreview
         emptyLabel.isHidden = state != .empty
@@ -215,6 +234,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         let bodyHeight = max(height - Self.cardHeaderHeight - Self.cardHintsHeight, 0)
         let listWidth = hasPreview ? Self.viewListWidth : width
         scrollView.frame = NSRect(x: 0, y: Self.cardHintsHeight, width: listWidth, height: bodyHeight)
+        gridScrollView.frame = NSRect(x: 0, y: Self.cardHintsHeight, width: width, height: bodyHeight)
         previewDivider.frame = NSRect(x: listWidth, y: Self.cardHintsHeight + 8, width: 1, height: max(bodyHeight - 16, 0))
         previewView.frame = NSRect(
             x: listWidth + 1, y: Self.cardHintsHeight, width: width - listWidth - 1, height: bodyHeight)
@@ -224,6 +244,10 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         let documentWidth = scrollView.contentSize.width
         if resultsList.frame.width != documentWidth {
             resultsList.setFrameSize(NSSize(width: documentWidth, height: resultsList.frame.height))
+        }
+        let gridWidth = gridScrollView.contentSize.width
+        if resultsGrid.frame.width != gridWidth {
+            resultsGrid.setFrameSize(NSSize(width: gridWidth, height: resultsGrid.frame.height))
         }
     }
 
@@ -235,6 +259,13 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
             width: size.width,
             height: size.height
         )
+        gridDetailLabel.frame = NSRect(
+            x: 20, y: (Self.cardHintsHeight - 16) / 2, width: max(hintsView.frame.minX - 32, 0), height: 16)
+    }
+
+    /// Whether the open plugin view is a grid.
+    private var isGrid: Bool {
+        model.openView?.viewLayout == .grid
     }
 
     /// Moves the card to `state`: fading it in or out, or animating its height.
@@ -392,7 +423,11 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         // changes as few rows as possible.
         if !model.items.isEmpty {
             PerfLog.measure("reload") {
-                resultsList.update(model.items.map { ResultsListView.Row(result: $0.result, shortcut: model.shortcut(for: $0)) })
+                if isGrid {
+                    resultsGrid.update(model.items.map(\.result))
+                } else {
+                    resultsList.update(model.items.map { ResultsListView.Row(result: $0.result, shortcut: model.shortcut(for: $0)) })
+                }
             }
         }
         let hasQuery = !model.query.isEmpty
@@ -400,7 +435,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
             clearButton.isHidden = !hasQuery
         }
         let state: CardState = if model.openView != nil {
-            model.items.isEmpty ? .empty : .view(preview: model.items.contains { $0.result.preview != nil })
+            model.items.isEmpty ? .empty : isGrid ? .grid : .view(preview: model.items.contains { $0.result.preview != nil })
         } else if !model.items.isEmpty {
             .results(rows: model.items.count)
         } else {
@@ -425,10 +460,20 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     /// even an identical `stringValue` redraws its label.
     private func selectionChanged(animated: Bool) {
         let index = model.items.indices.contains(model.selection) ? model.selection : nil
-        resultsList.select(index, animated: animated && isPresented)
-        guard let item = model.selectedItem else { return }
-        if let view = model.openView {
-            previewView.show(item.result.preview, detail: view.previewDetail(for: item.result))
+        guard let item = model.selectedItem else {
+            resultsList.select(nil, animated: false)
+            resultsGrid.select(nil, animated: false)
+            return
+        }
+        if isGrid, let view = model.openView {
+            resultsGrid.select(index, animated: animated && isPresented)
+            let detail = view.previewDetail(for: item.result) ?? ""
+            if gridDetailLabel.stringValue != detail { gridDetailLabel.stringValue = detail }
+        } else {
+            resultsList.select(index, animated: animated && isPresented)
+            if let view = model.openView {
+                previewView.show(item.result.preview, detail: view.previewDetail(for: item.result))
+            }
         }
         let plugin = model.plugin(for: item)
         let label = if let view = model.openView {
@@ -459,6 +504,10 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     // While an input method is composing, it consumes ↩/↑/↓/Esc itself, so these
     // commands only arrive when the text is plain.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if isGrid, let delta = gridStep(for: selector) {
+            model.moveSelection(by: delta)
+            return true
+        }
         switch selector {
         case #selector(NSResponder.moveDown(_:)):
             showHistoryText(model.moveDown())
@@ -476,6 +525,17 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
             return false
         }
         return true
+    }
+
+    /// How far an arrow key moves the selection in a grid: a cell across, or a row up or down.
+    private func gridStep(for selector: Selector) -> Int? {
+        switch selector {
+        case #selector(NSResponder.moveLeft(_:)): -1
+        case #selector(NSResponder.moveRight(_:)): 1
+        case #selector(NSResponder.moveUp(_:)): -resultsGrid.columns
+        case #selector(NSResponder.moveDown(_:)): resultsGrid.columns
+        default: nil
+        }
     }
 
     /// Puts a search recalled from history in the field, caret at the end.

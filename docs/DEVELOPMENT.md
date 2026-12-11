@@ -52,6 +52,7 @@ Every feature is a plugin, a SwiftPM target with a clear border:
 | `ClipboardPlugin` | Clipboard history: pasteboard monitor, store, its own view | `SwiftCastPluginKit` |
 | `SystemSettingsPlugin` | System Settings panes and the items inside them, read from the Settings extensions in `/System/Library/ExtensionKit/Extensions` | `SwiftCastPluginKit` |
 | `MenuBarPlugin` | Menu bar apps: shows and hides apps' menu bar icons by changing macOS 27's list in Control Center's preferences (learned from [ClearBar](https://github.com/limingming66/clear-bar); see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)) | `SwiftCastPluginKit` |
+| `EmojiPlugin` | Emoji picker: a grid of emoji, recently used first, searched by name and keyword in English and the user's languages. Its data (`Sources/EmojiPlugin/Resources`) is generated from Unicode's emoji list and CLDR by `scripts/make-emoji-data.sh` | `SwiftCastPluginKit` |
 | `SwiftCastCore` | Host logic without UI: the launcher view model, `PluginHost` (which plugins are on, their lifecycle), shortcut rules, search history, usage, ranking across plugins | `SwiftCastPluginKit` |
 | `SwiftCast` | The AppKit app: panel (`PanelController`), hotkeys (`HotKeyController`), settings window, carrying out effects | all of the above |
 
@@ -65,7 +66,9 @@ plugin can't import the app or another plugin.
 - **Views.** A plugin with a `viewTitle` can show its own list (`Effect.openView`,
   `viewResults(for:)`), beside the selected row's preview when its rows have one and at
   full width when none do, and declare a global shortcut that opens it
-  (`defaultViewShortcut`).
+  (`defaultViewShortcut`). A view can instead be a grid (`viewLayout = .grid`, as Emoji's
+  is): each cell shows its row's title large, the arrow keys move across it, and the
+  selected row's `previewDetail` shows below it.
 - **Plugin actions.** A row whose action is `Effect.custom(id)` just closes the panel; the
   plugin carries the action out itself in `didPerform(_:on:)`. An action with
   `keepsPanelOpen` leaves the panel open instead and refreshes the rows, keeping the
@@ -103,7 +106,9 @@ builds").
 
 To add a plugin, create a target that depends on `SwiftCastPluginKit`, implement
 `LauncherPlugin`, and list it in `Sources/SwiftCast/PluginRegistry.swift`. Units for quick
-math live in tables under `Sources/CalculatorPlugin/Units/`.
+math live in tables under `Sources/CalculatorPlugin/Units/`. A plugin's resources (such as
+Emoji's data) are a SwiftPM resource bundle, which `scripts/bundle.sh` copies into the app's
+`Contents/Resources`, where the plugin looks for it before `Bundle.module`.
 
 ## Releasing
 
