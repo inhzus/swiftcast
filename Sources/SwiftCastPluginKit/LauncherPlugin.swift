@@ -199,6 +199,14 @@ public enum ResultIcon: Hashable, Sendable {
     case file(String)
     /// An SF Symbol.
     case symbol(String)
+    /// An SF Symbol in white on a rounded square of a color, in the shape and size of an app
+    /// icon, for a plugin's own row that sits among apps.
+    case tile(String, Tint)
+
+    /// A system color, which the app adjusts for light and dark mode.
+    public enum Tint: Hashable, Sendable {
+        case red, orange, yellow, green, mint, teal, cyan, blue, indigo, purple, pink, gray
+    }
 }
 
 public struct ResultAction: Hashable, Sendable {

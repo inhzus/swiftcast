@@ -13,7 +13,7 @@ public final class MenuBarPlugin: LauncherPlugin {
     public let id = "menuBar"
     public let name = "Menu Bar Apps"
     public let summary = "Type “menu bar” to list apps, then show or hide their menu bar icons one by one or all at once."
-    public let icon = ResultIcon.symbol("menubar.rectangle")
+    public let icon = ResultIcon.tile("menubar.rectangle", .teal)
     public let sectionTitle = "Menu Bar"
     public let resultLimit = 1
     public let viewTitle: String? = "Menu Bar Apps"
@@ -112,7 +112,7 @@ public final class MenuBarPlugin: LauncherPlugin {
         return ResultItem(
             id: Self.hideID, title: "Hide Menu Bar Apps", highlightedIndices: indices,
             subtitle: count == 0 ? "Every app’s icon is hidden" : "Hides \(Self.apps(count))’ icons; Restore brings them back",
-            icon: .symbol("eye.slash"),
+            icon: .tile("eye.slash", .pink),
             actions: [ResultAction("Hide", .custom(Self.hideID), keepsPanelOpen: true)])
     }
 
@@ -124,7 +124,7 @@ public final class MenuBarPlugin: LauncherPlugin {
             : "Shows the \(Self.apps(count)) Hide Menu Bar Apps hid"
         return ResultItem(
             id: Self.restoreID, title: "Restore Menu Bar Apps", highlightedIndices: indices, subtitle: subtitle,
-            icon: .symbol("eye"),
+            icon: .tile("eye.fill", .green),
             actions: [ResultAction("Restore", .custom(Self.restoreID), keepsPanelOpen: true)])
     }
 
@@ -161,7 +161,7 @@ public final class MenuBarPlugin: LauncherPlugin {
             return [ResultItem(
                 id: "grantAccess", title: "Grant Full Disk Access…",
                 subtitle: "SwiftCast needs it to read and change which apps show in the menu bar",
-                icon: .symbol("lock.shield"),
+                icon: .tile("lock.shield.fill", .red),
                 actions: [ResultAction("Open System Settings", .open(Self.fullDiskAccessURL))])]
         case .ready:
             break
@@ -192,7 +192,7 @@ public final class MenuBarPlugin: LauncherPlugin {
             id: Self.appPrefix + app.key, title: app.name, highlightedIndices: indices,
             detail: app.isShown ? "Shown" : "Hidden",
             subtitle: app.isRunning ? "Running" : nil,
-            icon: app.iconPath.map(ResultIcon.file) ?? .symbol("app.dashed"),
+            icon: app.iconPath.map(ResultIcon.file) ?? .tile("app.dashed", .gray),
             actions: [ResultAction(app.isShown ? "Hide" : "Show", .custom(Self.appPrefix + app.key),
                                    keepsPanelOpen: true)])
     }

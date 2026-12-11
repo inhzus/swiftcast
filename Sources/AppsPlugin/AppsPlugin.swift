@@ -10,7 +10,7 @@ public final class AppsPlugin: LauncherPlugin {
     public let id = "apps"
     public let name = "Applications"
     public let summary = "Finds and opens installed apps, ranking the ones you use most first."
-    public let icon = ResultIcon.symbol("square.grid.2x2")
+    public let icon = ResultIcon.tile("square.grid.2x2.fill", .purple)
     public let sectionTitle = "Applications"
     public let resultLimit = 20
     public let tracksItemStatistics = true
