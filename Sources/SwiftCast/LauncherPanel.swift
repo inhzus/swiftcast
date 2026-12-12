@@ -33,6 +33,39 @@ final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
+    /// Where keys go: clicking the preview to select its text makes it first responder, and
+    /// the next key other than ⌘C or ⌘A goes back to the search field, so typing searches,
+    /// ↑/↓ move the selection and Esc goes back as usual.
+    weak var searchField: NSTextField?
+    weak var previewTextView: NSView?
+
+    override func sendEvent(_ event: NSEvent) {
+        returnFocusFromPreview(for: event)
+        super.sendEvent(event)
+    }
+
+    /// Before handling `event`, moves focus from the preview back to the search field unless
+    /// the preview should get it.
+    private func returnFocusFromPreview(for event: NSEvent) {
+        guard event.type == .keyDown, isKeyWindow, let previewTextView, firstResponder === previewTextView,
+              let searchField, !Self.isPreviewCommand(event) else { return }
+        makeFirstResponder(searchField)
+        // Taking focus selects all; put the caret at the end so the key adds to the query.
+        searchField.currentEditor()?.selectedRange = NSRange(
+            location: (searchField.stringValue as NSString).length, length: 0)
+    }
+
+    /// ⌘C and ⌘A, which act on the preview's own text.
+    private static func isPreviewCommand(_ event: NSEvent) -> Bool {
+        commandFlags(of: event) == .command
+            && ["c", "a"].contains(event.charactersIgnoringModifiers?.lowercased())
+    }
+
+    /// The modifier keys held for `event`, without Caps Lock, which shouldn't stop ⌘C.
+    private static func commandFlags(of event: NSEvent) -> NSEvent.ModifierFlags {
+        event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         onCancel()
     }
@@ -40,8 +73,9 @@ final class LauncherPanel: NSPanel {
     /// Edit commands for the search field, ⌘, and ⌘Q. These normally come from the main menu,
     /// which an accessory app's non-activating panel never gets to use.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if event.type == .keyDown, flags == .command {
+        // ⌘ keys come here before `sendEvent`, and the preview would take ⌘V and ⌘X itself.
+        returnFocusFromPreview(for: event)
+        if event.type == .keyDown, Self.commandFlags(of: event) == .command {
             if event.charactersIgnoringModifiers == "," {
                 onSettings()
                 return true
@@ -91,13 +125,7 @@ final class LauncherPanel: NSPanel {
     func drag(by offset: NSSize) {
         guard let dragStart else { return }
         var origin = NSPoint(x: dragStart.x + offset.width, y: dragStart.y + offset.height)
-        let capsuleCenter = NSPoint(
-            x: origin.x + frame.width / 2,
-            y: origin.y + frame.height - LauncherViewController.margin - LauncherViewController.capsuleHeight / 2
-        )
-        guard let screen = NSScreen.screens.first(where: { NSPointInRect(capsuleCenter, $0.frame) })
-            ?? screen ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame
+        guard let visible = capsuleScreen(for: origin)?.visibleFrame else { return }
         let target = self.origin(for: .default, in: visible)
         let snapX = abs(origin.x - target.x) <= Self.snapDistance
         let snapY = abs(origin.y - target.y) <= Self.snapDistance
@@ -114,7 +142,8 @@ final class LauncherPanel: NSPanel {
     /// it stays centered on screens of any size.
     func endDrag() {
         defer { dragStart = nil }
-        guard let dragStart, frame.origin != dragStart, let visible = screen?.visibleFrame else { return }
+        guard let dragStart, frame.origin != dragStart,
+              let visible = capsuleScreen(for: frame.origin)?.visibleFrame else { return }
         let capsuleTop = frame.maxY - LauncherViewController.margin
         placement = LauncherPlacement(
             centerX: snapped.x ? LauncherPlacement.default.centerX : (frame.midX - visible.minX) / visible.width,
@@ -127,9 +156,20 @@ final class LauncherPanel: NSPanel {
     func resetPlacement() {
         placement = .default
         onPlacementChange(placement)
-        if let visible = screen?.visibleFrame {
+        if let visible = capsuleScreen(for: frame.origin)?.visibleFrame {
             setFrameOrigin(origin(for: placement, in: visible))
         }
+    }
+
+    /// The screen the search capsule is on with the panel at `origin`. That's the one the
+    /// placement is measured against: the transparent margins can reach onto another screen,
+    /// which `screen` (the one with most of the window) may then be.
+    private func capsuleScreen(for origin: NSPoint) -> NSScreen? {
+        let capsuleCenter = NSPoint(
+            x: origin.x + frame.width / 2,
+            y: origin.y + frame.height - LauncherViewController.margin - LauncherViewController.capsuleHeight / 2
+        )
+        return NSScreen.screens.first { NSPointInRect(capsuleCenter, $0.frame) } ?? screen ?? NSScreen.main
     }
 
     /// The origin that puts the capsule at `placement` within `visible`.

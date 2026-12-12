@@ -117,7 +117,7 @@ public final class ClipboardPlugin: LauncherPlugin {
         let age = relativeTime.localizedString(for: entry.copiedAt, relativeTo: Date())
         switch entry.content {
         case .text(let text):
-            let count = text.count
+            let count = characterCount(of: text, entry: entry)
             return "\(count) character\(count == 1 ? "" : "s") · Copied \(age)"
         case .image(_, let width, let height):
             return "\(width)×\(height) · Copied \(age)"
@@ -130,6 +130,19 @@ public final class ClipboardPlugin: LauncherPlugin {
         var hash: String
         var item: ResultItem
         var searchText: NSString?
+        /// The text's length in characters, counted the first time the entry is selected:
+        /// counting a long text takes a while (44 ms for 7 MB of CJK).
+        var characterCount: Int?
+    }
+
+    /// `text.count`, kept with the entry's cached row once counted.
+    private func characterCount(of text: String, entry: ClipboardStore.Entry) -> Int {
+        guard var cached = cache[entry.id], cached.hash == entry.hash else { return text.count }
+        if let count = cached.characterCount { return count }
+        let count = text.count
+        cached.characterCount = count
+        cache[entry.id] = cached
+        return count
     }
 
     /// Entries' rows already made, by entry ID.

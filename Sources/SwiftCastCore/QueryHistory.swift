@@ -65,7 +65,7 @@ public struct HistoryCursor: Sendable {
             return entries[0]
         }
         let next = index + delta
-        if next < 0 {
+        if next < 0 || entries.isEmpty {  // also when the history was cleared meanwhile
             self.index = nil
             return ""
         }

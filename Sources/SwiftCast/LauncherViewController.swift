@@ -74,6 +74,8 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     private let scrollView = NSScrollView()
     private let emptyLabel = NSTextField(labelWithString: "No results")
     private let previewView = PreviewView()
+    /// The preview's selectable text, which the panel hands keys back from (see `LauncherPanel`).
+    var previewTextView: NSView { previewView.textView }
     private let previewDivider = NSBox()
     private let sectionLabel = NSTextField(labelWithString: "")
     private let hintsView = KeyHintsView(hints: [])
@@ -493,7 +495,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
 
     @objc private func clearQuery() {
         searchField.stringValue = ""
-        model.query = ""
+        model.userEdited("")  // also ends history browsing, so ↑ starts again from the newest
         if searchField.currentEditor() == nil {
             view.window?.makeFirstResponder(searchField)
         }
@@ -656,7 +658,7 @@ private final class PreviewView: NSView {
         fatalError("init(coder:) is not used")
     }
 
-    private var textView: NSTextView { textScroll.documentView as! NSTextView }
+    var textView: NSTextView { textScroll.documentView as! NSTextView }
 
     func show(_ preview: ResultPreview?, detail: String?) {
         detailLabel.stringValue = detail ?? ""

@@ -275,19 +275,23 @@ public final class MenuBarPlugin: LauncherPlugin {
         enqueue { [weak self] in await self?.refresh() }
     }
 
-    /// Reads the list and updates `apps`, then tells the app.
+    /// Reads the list and updates `apps`, then tells the app if anything changed: it's read
+    /// each time the panel opens, and telling the app makes it search again.
     func refresh() async {
         let store = store
-        let state = await Task.detached(priority: .userInitiated) { store.read() }.value
+        let newState = await Task.detached(priority: .userInitiated) { store.read() }.value
         isRefreshing = false
-        self.state = state
-        if case .ready(let records) = state {
+        let newApps: [MenuBarApp]
+        if case .ready(let records) = newState {
             let own = Bundle.main.bundleIdentifier
-            apps = resolve(records.filter { $0.bundleID == nil || $0.bundleID != own })
+            newApps = resolve(records.filter { $0.bundleID == nil || $0.bundleID != own })
         } else {
-            apps = []
+            newApps = []
         }
-        notify()
+        let changed = newState != state || newApps != apps
+        state = newState
+        apps = newApps
+        if changed { notify() }
     }
 
     /// Waits for the work queued before, so writes and reads happen in order.

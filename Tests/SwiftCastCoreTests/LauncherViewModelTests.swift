@@ -72,6 +72,15 @@ struct LauncherViewModelTests {
         #expect(model.moveDown() == nil)
     }
 
+    @Test func clearingTheFieldWhileBrowsingStartsAgainFromTheNewest() {
+        history.record("a")
+        history.record("b")
+        #expect(model.moveUp() == "b")
+        #expect(model.moveUp() == "a")
+        model.userEdited("")  // the clear button
+        #expect(model.moveUp() == "b")
+    }
+
     @Test func performHidesThenRunsTheEffectThenTellsThePlugin() {
         var events: [String] = []
         model.onDismiss = { events.append("dismiss") }
