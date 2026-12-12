@@ -52,6 +52,13 @@ struct QueryHistoryTests {
         #expect(!cursor.isBrowsing)
     }
 
+    @Test func clearedHistoryWhileBrowsingEndsIt() {
+        var cursor = HistoryCursor()
+        _ = cursor.move(1, through: ["a"])
+        #expect(cursor.move(1, through: []) == "")
+        #expect(!cursor.isBrowsing)
+    }
+
     @Test func resetEndsBrowsing() {
         var cursor = HistoryCursor()
         _ = cursor.move(1, through: ["a"])

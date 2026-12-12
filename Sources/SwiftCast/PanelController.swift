@@ -28,6 +28,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         self.model = model
         launcher = LauncherViewController(model: model)
         panel = LauncherPanel(content: launcher.view)
+        panel.searchField = launcher.searchField
+        panel.previewTextView = launcher.previewTextView
         super.init()
         model.onDismiss = { [weak self] in self?.hide() }
         panel.delegate = self

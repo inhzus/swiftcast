@@ -50,9 +50,16 @@ final class HotKeyController {
         if recording {
             hotKey = nil
             viewHotKeys = [:]
+            Log.info("hotkeys paused for recording", category: "hotkey")
         } else {
-            registerHotKey(settings.shortcut)
+            let registered = registerHotKey(settings.shortcut)
             registerViewHotKeys()
+            if registered {
+                Log.info("hotkeys registered again", category: "hotkey")
+            } else {
+                Log.error("can't register \(settings.shortcut.displayString) to open SwiftCast after recording (already in use?)",
+                          category: "hotkey")
+            }
         }
     }
 
@@ -98,6 +105,7 @@ final class HotKeyController {
 
     /// Registers the view shortcuts of the enabled plugins, replacing any registered before.
     func registerViewHotKeys() {
+        guard !isRecording else { return }  // registered when recording ends
         viewHotKeys = [:]
         for plugin in host.enabledPlugins {
             guard let shortcut = settings.viewShortcut(for: plugin), shortcut != settings.shortcut else { continue }

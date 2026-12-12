@@ -67,6 +67,12 @@ struct SettingsView {
     @Bindable var pluginState: PluginSettingsState
     @Bindable private var statisticsState = StatisticsSettingsState()
 
+    /// Forgets what the last visit did, such as "Cleared" on a button, for the next opening.
+    func resetTransientState() {
+        state.historyCleared = false
+        state.usageCleared = false
+    }
+
     var sidebar: some View {
         List(selection: $navigation.page) {
             Label {

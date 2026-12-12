@@ -26,6 +26,14 @@ struct DatabaseTests {
         #expect(rows == [[.text("com.apple.Safari"), .int(3), .double(1.5)]])
     }
 
+    @Test func textKeepsEveryCharacterThroughTheFile() throws {
+        let texts = ["", "abc", "a\u{0}b", "中文👍🏽"]
+        let database = try Database(url: url, schema: schema)
+        for text in texts { database.execute("INSERT INTO items (name) VALUES (?)", [.text(text)]) }
+        let rows = try Database(url: url, schema: schema).rows("SELECT name FROM items ORDER BY rowid").map(\.values)
+        #expect(rows == texts.map { [.text($0)] })
+    }
+
     @Test func badStatementsReturnNoRows() {
         #expect(Database.inMemory(schema: "").rows("SELECT * FROM missing").isEmpty)
     }

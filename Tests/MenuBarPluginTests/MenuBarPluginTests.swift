@@ -75,6 +75,14 @@ final class FakeStore: MenuBarListStore, @unchecked Sendable {
     }
 }
 
+/// A menu bar list whose writes fail.
+final class FailingStore: MenuBarListStore, @unchecked Sendable {
+    private let base: FakeStore
+    init(_ base: FakeStore) { self.base = base }
+    func read() -> MenuBarListState { base.read() }
+    func setAllowed(_ changes: [String: Bool]) throws { throw MenuBarListError(description: "test") }
+}
+
 @MainActor
 struct MenuBarPluginTests {
     private static func store(_ shown: [String: Bool]) -> FakeStore {
@@ -191,6 +199,39 @@ struct MenuBarPluginTests {
         #expect(plugin.permissions.map(\.permission) == [.fullDiskAccess])
         #expect(plugin.viewResults(for: "").map(\.actions.first?.effect) == [.open(MenuBarPlugin.fullDiskAccessURL)])
         #expect(plugin.results(for: "menu bar").first?.actions.first?.effect == .open(MenuBarPlugin.fullDiskAccessURL))
+    }
+
+    @Test func tellsTheAppOnlyWhenTheListChanged() async {
+        let store = Self.store(["a": true, "b": false])
+        let plugin = MenuBarPlugin(store: store, database: .inMemory(schema: MenuBarPlugin.schema)) { records in
+            records.map { MenuBarApp(key: $0.key, name: $0.key, iconPath: nil, isShown: $0.isAllowed, isRunning: false) }
+        }
+        var notified = 0
+        await plugin.activate(PluginContext(resultsDidChange: { notified += 1 }))
+        #expect(notified == 1)
+
+        await plugin.refresh()  // as when the panel opens, with nothing changed
+        #expect(notified == 1)
+
+        try? store.setAllowed(["b": true])  // changed outside SwiftCast
+        await plugin.refresh()
+        #expect(notified == 2)
+        #expect(plugin.results(for: "menu bar").first?.detail == "2 apps · 2 shown")
+    }
+
+    @Test func aFailedWriteStillShowsTheListAsItIs() async {
+        let store = FailingStore(Self.store(["a": true]))
+        let plugin = MenuBarPlugin(store: store, database: .inMemory(schema: MenuBarPlugin.schema)) { records in
+            records.map { MenuBarApp(key: $0.key, name: $0.key, iconPath: nil, isShown: $0.isAllowed, isRunning: false) }
+        }
+        var notified = 0
+        await plugin.activate(PluginContext(resultsDidChange: { notified += 1 }))
+        plugin.setShown(false, key: "a")
+        #expect(notified == 2)  // at once, before the write
+        #expect(plugin.viewResults(for: "a")[0].detail == "Hidden")
+        await plugin.settle()
+        #expect(notified == 3)  // the read after the failed write puts it back
+        #expect(plugin.viewResults(for: "a")[0].detail == "Shown")
     }
 
     @Test func unsupportedOffersNothing() async {

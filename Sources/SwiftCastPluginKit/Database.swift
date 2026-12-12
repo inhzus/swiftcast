@@ -163,7 +163,12 @@ public final class Database {
             switch value {
             case .int(let int): sqlite3_bind_int64(statement, position, int)
             case .double(let double): sqlite3_bind_double(statement, position, double)
-            case .text(let text): sqlite3_bind_text(statement, position, text, -1, Self.transient)
+            // With its byte length, so text with a NUL in it isn't cut short there.
+            case .text(let text):
+                _ = text.withCString {
+                    sqlite3_bind_text64(statement, position, $0, sqlite3_uint64(text.utf8.count), Self.transient,
+                                        UInt8(SQLITE_UTF8))
+                }
             case .null: sqlite3_bind_null(statement, position)
             }
         }
@@ -178,7 +183,7 @@ public final class Database {
                     switch sqlite3_column_type(statement, column) {
                     case SQLITE_INTEGER: .int(sqlite3_column_int64(statement, column))
                     case SQLITE_FLOAT: .double(sqlite3_column_double(statement, column))
-                    case SQLITE_TEXT: .text(String(cString: sqlite3_column_text(statement, column)))
+                    case SQLITE_TEXT: .text(Self.text(statement, column))
                     default: .null
                     }
                 }, columns: columns))
@@ -189,6 +194,13 @@ public final class Database {
                 return nil
             }
         }
+    }
+
+    /// A text column's value, read by its byte length rather than up to the first NUL.
+    private static func text(_ statement: OpaquePointer?, _ column: Int32) -> String {
+        guard let pointer = sqlite3_column_text(statement, column) else { return "" }
+        let length = Int(sqlite3_column_bytes(statement, column))
+        return String(decoding: UnsafeBufferPointer(start: pointer, count: length), as: UTF8.self)
     }
 
     /// Runs `body` in one transaction, so its writes land together and cost one sync. Rolls

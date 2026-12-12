@@ -43,6 +43,11 @@ final class RecorderButton: NSButton {
     }
     /// Shown in place of the prompt after an unusable combination.
     private var hint: String?
+    /// Observers that stop recording when the window loses key status or closes, which
+    /// doesn't always take first responder status away from the button. Removed when the
+    /// button leaves its window; SwiftUI takes it out of the window before freeing it, and
+    /// should one outlive it anyway, it only holds the button weakly, so it does nothing.
+    private var windowObservers: [NSObjectProtocol] = []
 
     init() {
         super.init(frame: .zero)
@@ -71,6 +76,38 @@ final class RecorderButton: NSButton {
             window?.makeFirstResponder(self)
             isRecording = true
         }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { isRecording = false }
+        removeWindowObservers()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        removeWindowObservers()
+        guard let window else { return }
+        // Clicking another app or closing Settings leaves the button first responder, so
+        // without this the hotkeys would stay released until it's clicked again.
+        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+            windowObservers.append(NotificationCenter.default.addObserver(
+                forName: name, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stopRecording() }
+            })
+        }
+    }
+
+    private func stopRecording() {
+        guard isRecording else { return }
+        isRecording = false
+        if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+    }
+
+    private func removeWindowObservers() {
+        for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
+        windowObservers = []
     }
 
     override func resignFirstResponder() -> Bool {

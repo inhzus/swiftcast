@@ -44,6 +44,11 @@ final class ClipboardStoreTests {
         #expect(texts(self.store()) == ["two", "one"])
     }
 
+    @Test func textWithANulKeepsItAll() {
+        store().add(.text("a\u{0}b"), at: now)
+        #expect(texts(store()) == ["a\u{0}b"])
+    }
+
     @Test func copyingAgainMovesToTop() {
         let store = store()
         store.add(.text("one"), at: now)
@@ -232,6 +237,28 @@ final class ClipboardPluginTests {
         #expect(text.hasPrefix("5 characters · Copied "))
         let image = try #require(plugin.previewDetail(for: rows[1]))
         #expect(image.hasPrefix("4×2 · Copied "))
+    }
+
+    @Test func previewDetailCountsCharacters() throws {
+        let plugin = makePlugin()
+        plugin.add(.text("x"))
+        plugin.add(.text("中文👍🏽"))
+        var rows = plugin.viewResults(for: "")
+        #expect(try #require(plugin.previewDetail(for: rows[1])).hasPrefix("1 character · Copied "))
+        #expect(try #require(plugin.previewDetail(for: rows[0])).hasPrefix("3 characters · Copied "))
+        #expect(try #require(plugin.previewDetail(for: rows[0])).hasPrefix("3 characters · Copied "))  // kept
+
+        // Cleared, the history reuses IDs; a new entry under an old ID is counted afresh,
+        // whether or not its row was made yet.
+        let oldID = rows[0].id
+        plugin.performSettingsAction("clearHistory")
+        plugin.add(.text("a"))
+        plugin.add(.text("bb"))
+        let stale = ResultItem(id: oldID, title: "", icon: plugin.icon, actions: [])
+        #expect(try #require(plugin.previewDetail(for: stale)).hasPrefix("2 characters · "))  // "bb"
+        rows = plugin.viewResults(for: "")
+        let entry = try #require(rows.first { $0.id == oldID })
+        #expect(try #require(plugin.previewDetail(for: entry)).hasPrefix("2 characters · "))
     }
 
     @Test func maxItemsSettingPrunes() {

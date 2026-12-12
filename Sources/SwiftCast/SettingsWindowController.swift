@@ -6,6 +6,7 @@ import SwiftUI
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let makeView: () -> SettingsView
     private var window: NSWindow?
+    private var view: SettingsView?
 
     init(makeView: @escaping () -> SettingsView) {
         self.makeView = makeView
@@ -14,6 +15,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         let window = window ?? makeWindow()
         self.window = window
+        if !window.isVisible { view?.resetTransientState() }  // a fresh visit, not ⌘, again
         // The launcher panel takes keys without activating the app, so another app is still
         // active when ⌘, arrives. The cooperative `activate()` asks that app to yield, which it
         // doesn't, leaving Settings behind it; this older call takes activation outright.
@@ -29,6 +31,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         let view = makeView()
+        self.view = view
         // An AppKit sidebar item is what floats the sidebar as Liquid Glass.
         let split = NSSplitViewController()
         let sidebar = NSSplitViewItem(sidebarWithViewController: NSHostingController(rootView: Column { view.sidebar }))
