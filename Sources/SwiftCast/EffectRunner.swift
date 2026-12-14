@@ -37,7 +37,7 @@ struct EffectRunner: EffectPerforming {
             pasteIntoFrontApp()
         case .pasteImage(let url):
             if copyImage(url) { pasteIntoFrontApp() }
-        case .openView:
+        case .openView, .openSubview:
             break  // handled by `LauncherViewModel`
         case .custom:
             break  // handled by the plugin, in `didPerform`

@@ -66,7 +66,17 @@ final class LauncherPanel: NSPanel {
         event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
     }
 
+    /// The launcher's form, while one is open; set by `LauncherViewController`.
+    weak var formView: FormView?
+
+    /// Esc that no field handled: it reaches here when nothing has the keys, e.g. after a
+    /// click took focus out of a form's fields. An open form goes back rather than hiding the
+    /// panel. (While an input method is composing, it consumes Esc before this.)
     override func cancelOperation(_ sender: Any?) {
+        if let formView, !formView.isHidden, formView.window === self {
+            formView.cancel()
+            return
+        }
         onCancel()
     }
 

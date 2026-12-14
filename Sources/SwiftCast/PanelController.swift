@@ -59,7 +59,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// already showing it.
     func toggleView(_ plugin: any LauncherPlugin) {
         if isShowing {
-            if model.openView?.id == plugin.id { hide() } else { model.open(plugin) }
+            if model.openView?.id == plugin.id && model.openViewID == nil { hide() } else { model.open(plugin) }
         } else {
             show(view: plugin)
         }

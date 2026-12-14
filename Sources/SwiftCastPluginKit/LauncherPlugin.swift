@@ -28,6 +28,21 @@ public protocol LauncherPlugin: AnyObject {
     var viewTitle: String? { get }
     /// How the plugin's view draws its rows: a list (the default) or a grid of glyphs.
     var viewLayout: ViewLayout { get }
+    /// Heading of the plugin's subview `viewID` (see `Effect.openSubview`), e.g.
+    /// "Create Snippet". By default, `viewTitle`.
+    func viewTitle(for viewID: String) -> String?
+    /// How the subview `viewID` draws: a list, a grid or a form. By default, `viewLayout`.
+    func viewLayout(for viewID: String) -> ViewLayout
+    /// Rows of the list or grid subview `viewID` for `query`. By default, `viewResults(for:)`.
+    func viewResults(for query: String, in viewID: String) -> [ResultItem]
+    /// What the plugin's view (`viewID` `nil`) or subview `viewID` says when it has no rows,
+    /// e.g. "Couldn’t load snippets" when its storage failed. By default `nil`, for the app's
+    /// own "Nothing here yet".
+    func emptyViewMessage(for viewID: String?) -> String?
+    /// The user submitted the form subview `viewID` (⌘↩) with `values`, by field ID, every
+    /// required field filled in. `.done` closes the form; `.invalid` keeps it open and shows
+    /// the message.
+    func submitForm(viewID: String, values: [String: String]) -> FormOutcome
     /// Global shortcut that opens the plugin's view, until the user changes it in Settings.
     /// `nil` for none.
     var defaultViewShortcut: Shortcut? { get }
@@ -58,6 +73,11 @@ public protocol LauncherPlugin: AnyObject {
     func panelDidShow()
     /// Called after the app carried out `action` of `item`, one of this plugin's rows.
     func didPerform(_ action: ResultAction, on item: ResultItem)
+    /// Called instead of `didPerform(_:on:)` after the app carried out `action`, the
+    /// destructive action of `item` (see `ResultAction.isDestructive`). Returns a short message
+    /// the app shows the user when it didn't work, e.g. "Couldn’t delete the snippet", or `nil`.
+    /// By default, calls `didPerform(_:on:)` and returns `nil`.
+    func didPerformDestructive(_ action: ResultAction, on item: ResultItem) -> String?
     /// File paths of icons the plugin's rows show, rendered ahead of time.
     func iconPaths() -> [String]
     /// The plugin's page in Settings, below the switch that turns it on and off, which the
@@ -74,6 +94,13 @@ public protocol LauncherPlugin: AnyObject {
 public extension LauncherPlugin {
     var viewTitle: String? { nil }
     var viewLayout: ViewLayout { .list }
+    func viewTitle(for viewID: String) -> String? { viewTitle }
+    func viewLayout(for viewID: String) -> ViewLayout { viewLayout }
+    func viewResults(for query: String, in viewID: String) -> [ResultItem] { viewResults(for: query) }
+    func emptyViewMessage(for viewID: String?) -> String? { nil }
+    func submitForm(viewID: String, values: [String: String]) -> FormOutcome {
+        .invalid(fieldID: nil, message: "Can't save this form")
+    }
     var defaultViewShortcut: Shortcut? { nil }
     var tracksItemStatistics: Bool { false }
     func activate(_ context: PluginContext) async {}
@@ -82,6 +109,10 @@ public extension LauncherPlugin {
     func deactivate() {}
     func panelDidShow() {}
     func didPerform(_ action: ResultAction, on item: ResultItem) {}
+    func didPerformDestructive(_ action: ResultAction, on item: ResultItem) -> String? {
+        didPerform(action, on: item)
+        return nil
+    }
     func iconPaths() -> [String] { [] }
     func settingsSections() -> [SettingsSection] { [] }
     func setSetting(_ id: String, to value: SettingsValue) {}
@@ -90,13 +121,54 @@ public extension LauncherPlugin {
 }
 
 /// How a plugin's view draws its rows.
-public enum ViewLayout: Sendable {
+public enum ViewLayout: Equatable, Sendable {
     /// One row per item, beside the selected row's `preview` when rows have one; ↑/↓ move.
     case list
     /// A grid of cells, each drawing the row's `title` large (a glyph, such as an emoji); the
     /// arrow keys move across it. The selected row's `previewDetail(for:)` is shown below the
     /// grid instead of a preview.
     case grid
+    /// Fields to fill in, in order, instead of rows (only for a subview, see
+    /// `Effect.openSubview`). Tab and ⇧Tab move between fields, ⌘↩ submits them to
+    /// `submitForm(viewID:values:)`, and Esc goes back, discarding what was typed.
+    case form([FormField])
+}
+
+/// One field of a form subview (`ViewLayout.form`).
+public struct FormField: Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        /// One line of text; ↩ moves to the next field.
+        case line
+        /// Several lines; ↩ starts a new line.
+        case multiline
+    }
+
+    /// The key of the field's value in `submitForm(viewID:values:)`.
+    public var id: String
+    public var label: String
+    /// Grey text in the empty field.
+    public var placeholder: String
+    public var kind: Kind
+    /// The app won't submit the form while this field is blank.
+    public var isRequired: Bool
+
+    public init(id: String, label: String, placeholder: String = "", kind: Kind = .line, isRequired: Bool = false) {
+        self.id = id
+        self.label = label
+        self.placeholder = placeholder
+        self.kind = kind
+        self.isRequired = isRequired
+    }
+}
+
+/// What came of submitting a form.
+public enum FormOutcome: Equatable, Sendable {
+    /// Saved: the form closes to the plugin's view, which shows `message` (e.g. "Snippet
+    /// saved") until the user moves on.
+    case done(message: String?)
+    /// Not saved: the form stays open with what was typed, and shows `message` under the
+    /// field `fieldID`, or above the fields when `nil`.
+    case invalid(fieldID: String?, message: String)
 }
 
 /// What the app offers a plugin.
@@ -163,7 +235,8 @@ public struct ResultItem: Hashable, Sendable {
     /// Grey text on a second line below the title.
     public var subtitle: String?
     public var icon: ResultIcon
-    /// The first runs on ↩ and the second on ⌘↩; the key hints show their titles.
+    /// The first runs on ↩ and the second on ⌘↩, and one marked `isDestructive` on ⌃⌫ ⌃⌫;
+    /// the key hints show their titles.
     public var actions: [ResultAction]
     /// How well the row matched; the app ranks rows from every plugin by it. Unused in a
     /// plugin's view.
@@ -217,15 +290,21 @@ public struct ResultAction: Hashable, Sendable {
     /// The panel stays open after the action runs and the rows refresh, for actions the user
     /// repeats, such as toggling several items.
     public var keepsPanelOpen: Bool
+    /// Runs on ⌃⌫ instead of ↩ or ⌘↩, and only once the user presses ⌃⌫ a second time on the
+    /// same row; the panel stays open and the rows refresh. For deleting what the row shows.
+    /// Put it after the row's ↩ and ⌘↩ actions. It isn't counted as a use of the row.
+    public var isDestructive: Bool
 
-    public init(_ title: String, _ effect: Effect, keepsPanelOpen: Bool = false) {
+    public init(_ title: String, _ effect: Effect, keepsPanelOpen: Bool = false, isDestructive: Bool = false) {
         self.title = title
         self.effect = effect
         self.keepsPanelOpen = keepsPanelOpen
+        self.isDestructive = isDestructive
     }
 }
 
-/// Something the app does when an action runs. The panel closes first, except for `openView`.
+/// Something the app does when an action runs. The panel closes first, except for `openView`
+/// and `openSubview`.
 public enum Effect: Hashable, Sendable {
     case openApplication(URL)
     /// Opens a file or URL in its default app.
@@ -242,6 +321,10 @@ public enum Effect: Hashable, Sendable {
     /// Shows the plugin's own view (`viewResults(for:)`) in the panel, with an empty search.
     /// Esc goes back.
     case openView
+    /// Shows the plugin's subview `id` in the panel (see `viewTitle(for:)`,
+    /// `viewLayout(for:)`), such as a form. Esc goes back to where it was opened from: the
+    /// plugin's view or the search. View shortcuts open only the plugin's own view.
+    case openSubview(id: String)
     /// Nothing for the app to do beyond closing the panel: the plugin carries out the action
     /// itself in `didPerform(_:on:)`, telling its actions apart by this ID.
     case custom(String)
