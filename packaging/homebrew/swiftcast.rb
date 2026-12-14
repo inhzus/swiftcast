@@ -9,6 +9,7 @@ cask "swiftcast" do
   desc "Fast, native app launcher"
   homepage "https://github.com/inhzus/swiftcast"
 
+  depends_on arch: :arm64
   depends_on macos: :tahoe
 
   app "SwiftCast.app"

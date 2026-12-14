@@ -2,12 +2,12 @@
 
 ## Building
 
-Needs Xcode 26 or its Command Line Tools (the macOS 26 SDK).
+Requires an Apple silicon Mac and Xcode 26 or its Command Line Tools (the macOS 26 SDK).
 
 ```sh
 scripts/make-dev-cert.sh         # once per Mac: a signing certificate for dev builds
 scripts/test.sh                  # run the tests
-scripts/bundle.sh                # build a universal "build/SwiftCast Dev.app"
+scripts/bundle.sh                # build an arm64 "build/SwiftCast Dev.app"
 open "build/SwiftCast Dev.app" --args --show
 ```
 
@@ -126,7 +126,7 @@ Bump `CFBundleShortVersionString` in `Resources/Info.plist`, merge, then push a 
 git tag v1.2.3 && git push origin v1.2.3
 ```
 
-The [release workflow](../.github/workflows/release.yml) tests, builds a universal app, zips
+The [release workflow](../.github/workflows/release.yml) tests, builds an arm64 app, zips
 it, and publishes a GitHub release. These repository secrets are optional and each turns on
 a step:
 
