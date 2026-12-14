@@ -17,6 +17,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     static let cardGap: CGFloat = 8
     static let cardHeaderHeight: CGFloat = 26
     static let cardHintsHeight: CGFloat = 36
+    static let formFooterHeight: CGFloat = 44
     static let emptyCardHeight: CGFloat = 64
     static let maxVisibleRows = 8
     /// Width of the list in a plugin's view; the preview takes the rest.
@@ -43,10 +44,11 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         case view(preview: Bool)
         /// A plugin's view laid out as a grid (`ViewLayout.grid`), at full height.
         case grid
-        /// A form subview (`ViewLayout.form`), at full height.
+        /// A form subview (`ViewLayout.form`), sized to fit its content up to full height.
         case form
     }
     private var cardState = CardState.hidden
+    private var cardHeight: CGFloat = 0
     /// What the heading, notice and hints currently show; see `selectionChanged(animated:)`.
     private struct Footer: Equatable {
         var label: String
@@ -77,6 +79,11 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     /// Left of the key hints: what a second ⌃⌫ will do, or the model's notice.
     private let noticeLabel = NSTextField(labelWithString: "")
     private let formView = FormView()
+    private let formFooter = NSView()
+    private let formFooterSeparator = NSBox()
+    private let formLeftHints = KeyHintsView(hints: [("⇥", "Next")])
+    private let formRightHints = KeyHintsView(hints: [("esc", "Back")])
+    private let formSaveButton = NSButton(title: "Save ⌘↩", target: nil, action: nil)
     /// The form's heading, in the capsule in place of the search field.
     private let formTitleLabel = NSTextField(labelWithString: "")
     /// The capsule's leading icon: a magnifier for search, a pencil on a form.
@@ -114,13 +121,15 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         NSRect(x: margin, y: windowSize.height - margin - capsuleHeight, width: width, height: capsuleHeight)
     }
 
-    private static func height(for state: CardState) -> CGFloat {
+    private func height(for state: CardState) -> CGFloat {
         switch state {
         case .hidden: 0
-        case .empty: emptyCardHeight
+        case .empty: Self.emptyCardHeight
         case .results(let rows):
-            cardHeaderHeight + ResultsListView.height(forRows: min(rows, maxVisibleRows)) + cardHintsHeight
-        case .view, .grid, .form: maxCardHeight
+            Self.cardHeaderHeight + ResultsListView.height(forRows: min(rows, Self.maxVisibleRows)) + Self.cardHintsHeight
+        case .view, .grid: Self.maxCardHeight
+        case .form:
+            min(max(formView.preferredHeight, 0) + Self.formFooterHeight, Self.maxCardHeight)
         }
     }
 
@@ -231,6 +240,24 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
             formView.showError(fieldID: fieldID, message: message)
         }
         formView.onCancel = { [unowned self] in model.closeView() }
+        formView.onHeightChange = { [unowned self] in
+            guard cardState == .form else { return }
+            setCardState(.form)
+        }
+
+        formFooter.isHidden = true
+        formFooterSeparator.boxType = .separator
+        formSaveButton.bezelStyle = .rounded
+        formSaveButton.bezelColor = .controlAccentColor
+        formSaveButton.controlSize = .regular
+        formSaveButton.keyEquivalent = ""
+        formSaveButton.target = self
+        formSaveButton.action = #selector(submitForm)
+        formSaveButton.sizeToFit()
+        for view in [formFooterSeparator, formLeftHints, formRightHints, formSaveButton] as [NSView] {
+            formFooter.addSubview(view)
+        }
+        layOutFormFooter()
 
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
@@ -242,7 +269,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         cardBody.autoresizingMask = [.width, .minYMargin]
         previewDivider.boxType = .separator
         for view in [sectionLabel, scrollView, gridScrollView, previewDivider, previewView, emptyLabel, hintsView,
-                     gridDetailLabel, noticeLabel, formView] as [NSView] {
+                     gridDetailLabel, noticeLabel, formView, formFooter] as [NSView] {
             cardBody.addSubview(view)
         }
         cardContent.addSubview(cardBody)
@@ -251,7 +278,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     /// Lays out the card's content for `state`, at its final height.
     private func layOutCardBody(for state: CardState) {
         let width = Self.width
-        let height = Self.height(for: state)
+        let height = self.height(for: state)
         cardBody.frame = NSRect(x: 0, y: cardContent.bounds.height - height, width: width, height: height)
 
         let (isView, hasPreview) = if case .view(let preview) = state { (true, preview) } else { (false, false) }
@@ -263,7 +290,8 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         scrollView.isHidden = !isResults
         gridScrollView.isHidden = !isGrid
         formView.isHidden = !isForm
-        hintsView.isHidden = !(isResults || isGrid || isForm)
+        formFooter.isHidden = !isForm
+        hintsView.isHidden = !(isResults || isGrid)
         updateNoticeVisibility()
         previewView.isHidden = !hasPreview
         previewDivider.isHidden = !hasPreview
@@ -274,7 +302,8 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         let listWidth = hasPreview ? Self.viewListWidth : width
         scrollView.frame = NSRect(x: 0, y: Self.cardHintsHeight, width: listWidth, height: bodyHeight)
         gridScrollView.frame = NSRect(x: 0, y: Self.cardHintsHeight, width: width, height: bodyHeight)
-        formView.frame = NSRect(x: 0, y: Self.cardHintsHeight, width: width, height: max(height - Self.cardHintsHeight, 0))
+        formView.frame = NSRect(x: 0, y: Self.formFooterHeight, width: width, height: max(height - Self.formFooterHeight, 0))
+        formFooter.frame = NSRect(x: 0, y: 0, width: width, height: Self.formFooterHeight)
         previewDivider.frame = NSRect(x: listWidth, y: Self.cardHintsHeight + 8, width: 1, height: max(bodyHeight - 16, 0))
         previewView.frame = NSRect(
             x: listWidth + 1, y: Self.cardHintsHeight, width: width - listWidth - 1, height: bodyHeight)
@@ -304,11 +333,44 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         noticeLabel.frame = gridDetailLabel.frame
     }
 
+    private func layOutFormFooter() {
+        let footerHeight = Self.formFooterHeight
+        formFooterSeparator.frame = NSRect(x: 0, y: footerHeight - 1, width: Self.width, height: 1)
+
+        let leftSize = formLeftHints.intrinsicContentSize
+        formLeftHints.frame = NSRect(
+            x: 20,
+            y: (footerHeight - leftSize.height) / 2,
+            width: leftSize.width,
+            height: leftSize.height
+        )
+
+        let saveSize = formSaveButton.fittingSize
+        formSaveButton.frame = NSRect(
+            x: Self.width - 20 - saveSize.width,
+            y: (footerHeight - saveSize.height) / 2,
+            width: saveSize.width,
+            height: saveSize.height
+        )
+
+        let rightSize = formRightHints.intrinsicContentSize
+        formRightHints.frame = NSRect(
+            x: formSaveButton.frame.minX - 14 - rightSize.width,
+            y: (footerHeight - rightSize.height) / 2,
+            width: rightSize.width,
+            height: rightSize.height
+        )
+    }
+
+    @objc private func submitForm() {
+        formView.submit()
+    }
+
     /// The notice takes the place of a grid's detail line while there is one.
     private func updateNoticeVisibility() {
         let hasFooter = switch cardState {
-        case .results, .view, .grid, .form: true
-        case .hidden, .empty: false
+        case .results, .view, .grid: true
+        case .hidden, .empty, .form: false
         }
         let hasNotice = !noticeLabel.stringValue.isEmpty
         noticeLabel.isHidden = !hasFooter || !hasNotice
@@ -328,8 +390,10 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     /// Moves the card to `state`: fading it in or out, or animating its height.
     private func setCardState(_ state: CardState) {
         let old = cardState
-        guard state != old else { return }
+        let targetHeight = height(for: state)
+        guard state != old || targetHeight != cardHeight else { return }
         cardState = state
+        cardHeight = targetHeight
         let animated = isPresented
         card.layer?.removeAllAnimations()
 
@@ -352,7 +416,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
             return
         }
 
-        let target = Self.cardFrame(height: Self.height(for: state))
+        let target = Self.cardFrame(height: targetHeight)
         if old == .hidden || card.isHidden {
             // Appear: slide down a little from under the capsule while fading in.
             card.frame = target
@@ -537,6 +601,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         } else if searchField.isHidden {
             // Ends the form's editing (committing any composition) before its fields go.
             formView.show([])  // drops the draft
+            (view.window as? LauncherPanel)?.formView = nil
             formTitleLabel.isHidden = true
             capsuleIcon.image = Self.searchIcon
             searchField.isHidden = false
@@ -553,13 +618,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     /// plugin and actions, and the preview in a plugin's view. Only touches them when they
     /// change, since even an identical `stringValue` redraws its label.
     private func selectionChanged(animated: Bool) {
-        if isForm {
-            showFooter(Footer(
-                label: "",
-                hints: [Hint(keys: "⇥", action: "Next"), Hint(keys: "⌘↩", action: "Save"), Hint(keys: "esc", action: "Back")],
-                notice: "", isWarning: false))
-            return
-        }
+        if isForm { return }
         let index = model.items.indices.contains(model.selection) ? model.selection : nil
         guard let item = model.selectedItem else {
             resultsList.select(nil, animated: false)
