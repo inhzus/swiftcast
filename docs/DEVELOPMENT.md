@@ -55,6 +55,7 @@ Every feature is a plugin, a SwiftPM target with a clear border:
 | `AppsPlugin` | App search: indexing, pinyin, search folders | `SwiftCastPluginKit`, `SQLiteData` |
 | `CalculatorPlugin` | Quick math | `SwiftCastPluginKit` |
 | `ClipboardPlugin` | Clipboard history: pasteboard monitor, store, its own view | `SwiftCastPluginKit`, `SQLiteData` |
+| `SnippetPlugin` | Snippets: saved text to paste, searched in its own view, created in a form subview, found by exact keyword in the search | `SwiftCastPluginKit`, `SQLiteData` |
 | `SystemSettingsPlugin` | System Settings panes and the items inside them, read from the Settings extensions in `/System/Library/ExtensionKit/Extensions` | `SwiftCastPluginKit` |
 | `MenuBarPlugin` | Menu bar apps: shows and hides apps' menu bar icons by changing macOS 27's list in Control Center's preferences (learned from [ClearBar](https://github.com/limingming66/clear-bar); see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)) | `SwiftCastPluginKit`, `SQLiteData` |
 | `EmojiPlugin` | Emoji picker: a grid of emoji, recently used first, searched by name and keyword in English and the user's languages. Its data (`Sources/EmojiPlugin/Resources`) is generated from Unicode's emoji list and CLDR by `scripts/make-emoji-data.sh` at build time (not in git) | `SwiftCastPluginKit`, `SQLiteData` |
@@ -74,6 +75,21 @@ plugin can't import the app or another plugin.
   (`defaultViewShortcut`). A view can instead be a grid (`viewLayout = .grid`, as Emoji's
   is): each cell shows its row's title large, the arrow keys move across it, and the
   selected row's `previewDetail` shows below it.
+- **Subviews and forms.** Besides its own view, a plugin can show more views by ID
+  (`Effect.openSubview(id:)`, `viewTitle(for:)`, `viewLayout(for:)`,
+  `viewResults(for:in:)`); by default each falls back to the plugin's own view. Esc goes
+  back to where the subview was opened from (the plugin's view or the search). A subview laid
+  out as `.form([FormField])` shows fields instead of rows and hides the search field: Tab
+  and ⇧Tab move between fields, ⌘↩ submits, Esc discards. The app checks required fields,
+  then calls `submitForm(viewID:values:)`; `.done(message:)` opens the plugin's view showing
+  the message, `.invalid(fieldID:message:)` keeps the form open with the error under that
+  field. View shortcuts (`defaultViewShortcut`) only ever open a plugin's own view.
+- **Deleting rows.** An action with `isDestructive` runs on ⌃⌫, never on ↩ or ⌘↩. The first
+  press only asks to confirm (the hints say so); a second press on the same row runs it,
+  keeps the panel open and refreshes the rows, keeping the selection in place. Moving,
+  typing or a refresh cancels the confirmation. ⌃⌫ is recognized from its key event, since
+  AppKit sends it as `deleteBackwardByDecomposingPreviousCharacter:`, so it never edits the
+  query or leaves the view on a row that has such an action.
 - **Plugin actions.** A row whose action is `Effect.custom(id)` just closes the panel; the
   plugin carries the action out itself in `didPerform(_:on:)`. An action with
   `keepsPanelOpen` leaves the panel open instead and refreshes the rows, keeping the
@@ -100,6 +116,11 @@ plugin can't import the app or another plugin.
   For future schema changes, register a new migration for the affected store after
   the baseline in `Database.swift`. Keep the baseline compatible with existing files.
   Group related writes in one `database.write` closure and let errors propagate to roll back.
+  `database.write` returns `nil` on any error (a constraint violation included), so a store
+  that saves what the user typed, like Snippets, checks for conflicts in memory first and
+  reports a `nil` write, or a database that fell back to memory (`isPersistent`), as not
+  saved rather than keeping the item in memory. Snippets has no edit yet: changing its
+  table needs a migration registered after the baseline.
 
 Menu Bar Apps reads and writes `trackedApplications` in
 `~/Library/Group Containers/group.com.apple.controlcenter/Library/Preferences/group.com.apple.controlcenter`

@@ -43,20 +43,26 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         case view(preview: Bool)
         /// A plugin's view laid out as a grid (`ViewLayout.grid`), at full height.
         case grid
+        /// A form subview (`ViewLayout.form`), at full height.
+        case form
     }
     private var cardState = CardState.hidden
-    /// What the heading and hints currently show; see `selectionChanged(animated:)`.
+    /// What the heading, notice and hints currently show; see `selectionChanged(animated:)`.
     private struct Footer: Equatable {
         var label: String
-        var actions: [String]
-        var inView: Bool
+        var hints: [Hint]
+        var notice: String
+        /// The notice asks to confirm a deletion, so it's drawn in red.
+        var isWarning: Bool
     }
     private var lastFooter: Footer?
-    /// The plugin view the field and card are set up for, so they change only on entering
-    /// or leaving one.
+    /// The plugin view (plugin ID and subview ID) the field and card are set up for, so they
+    /// change only on entering or leaving one.
     private var shownViewID: String?
     /// Keys for a row's actions, in order.
     private static let actionKeys = ["↩", "⌘↩"]
+    /// The key for a row's destructive action (`ResultAction.isDestructive`), pressed twice.
+    private static let destructiveKey = "⌃⌫"
 
     /// Whether the panel is on screen, so changes animate. Off while it's prepared for showing.
     private var isPresented = false
@@ -68,6 +74,15 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     private let gridScrollView = NSScrollView()
     /// The selected cell's name, left of the key hints, in a grid view.
     private let gridDetailLabel = NSTextField(labelWithString: "")
+    /// Left of the key hints: what a second ⌃⌫ will do, or the model's notice.
+    private let noticeLabel = NSTextField(labelWithString: "")
+    private let formView = FormView()
+    /// The form's heading, in the capsule in place of the search field.
+    private let formTitleLabel = NSTextField(labelWithString: "")
+    /// The capsule's leading icon: a magnifier for search, a pencil on a form.
+    private let capsuleIcon = NSImageView()
+    private static let searchIcon = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search")!
+    private static let formIcon = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: "Form")!
     private var card = NSView()
     private var cardContent = NSView()
     private let cardBody = NSView()
@@ -105,7 +120,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         case .empty: emptyCardHeight
         case .results(let rows):
             cardHeaderHeight + ResultsListView.height(forRows: min(rows, maxVisibleRows)) + cardHintsHeight
-        case .view, .grid: maxCardHeight
+        case .view, .grid, .form: maxCardHeight
         }
     }
 
@@ -142,11 +157,13 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         view = root
         model.onResultsChange = { [unowned self] in resultsChanged() }
         model.onSelectionChange = { [unowned self] in selectionChanged(animated: true) }
+        model.onNoticeChange = { [unowned self] in selectionChanged(animated: false) }
         resultsChanged()
     }
 
     private func setUpCapsule(_ content: NSView) {
-        let icon = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search")!)
+        let icon = capsuleIcon
+        icon.image = Self.searchIcon
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 20, weight: .medium)
         icon.contentTintColor = .secondaryLabelColor
 
@@ -168,7 +185,12 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         icon.frame = NSRect(x: 20, y: (height - 24) / 2, width: 24, height: 24)
         clearButton.frame = NSRect(x: Self.width - 40, y: (height - 20) / 2, width: 20, height: 20)
         searchField.frame = NSRect(x: 54, y: (height - 32) / 2, width: Self.width - 54 - 48, height: 32)
-        for view in [icon, searchField, clearButton] as [NSView] {
+        formTitleLabel.font = .systemFont(ofSize: 24)
+        formTitleLabel.textColor = .secondaryLabelColor
+        formTitleLabel.lineBreakMode = .byTruncatingTail
+        formTitleLabel.isHidden = true
+        formTitleLabel.frame = NSRect(x: 56, y: (height - 30) / 2, width: Self.width - 56 - 48, height: 30)
+        for view in [icon, searchField, formTitleLabel, clearButton] as [NSView] {
             content.addSubview(view)
         }
     }
@@ -197,6 +219,18 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         gridDetailLabel.font = .systemFont(ofSize: 12)
         gridDetailLabel.textColor = .secondaryLabelColor
         gridDetailLabel.lineBreakMode = .byTruncatingTail
+        noticeLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        noticeLabel.textColor = .secondaryLabelColor
+        noticeLabel.lineBreakMode = .byTruncatingTail
+        noticeLabel.isHidden = true
+
+        formView.isHidden = true
+        formView.onSubmit = { [unowned self] values in
+            guard let outcome = model.submitForm(values),
+                  case .invalid(let fieldID, let message) = outcome else { return }
+            formView.showError(fieldID: fieldID, message: message)
+        }
+        formView.onCancel = { [unowned self] in model.closeView() }
 
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
@@ -208,7 +242,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         cardBody.autoresizingMask = [.width, .minYMargin]
         previewDivider.boxType = .separator
         for view in [sectionLabel, scrollView, gridScrollView, previewDivider, previewView, emptyLabel, hintsView,
-                     gridDetailLabel] as [NSView] {
+                     gridDetailLabel, noticeLabel, formView] as [NSView] {
             cardBody.addSubview(view)
         }
         cardContent.addSubview(cardBody)
@@ -222,12 +256,15 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
 
         let (isView, hasPreview) = if case .view(let preview) = state { (true, preview) } else { (false, false) }
         let isGrid = state == .grid
+        let isForm = state == .form
         let isResults = if case .results = state { true } else { isView }
+        // A form's title is already in the capsule, so it has no section heading.
         sectionLabel.isHidden = !(isResults || isGrid)
         scrollView.isHidden = !isResults
         gridScrollView.isHidden = !isGrid
-        gridDetailLabel.isHidden = !isGrid
-        hintsView.isHidden = !(isResults || isGrid)
+        formView.isHidden = !isForm
+        hintsView.isHidden = !(isResults || isGrid || isForm)
+        updateNoticeVisibility()
         previewView.isHidden = !hasPreview
         previewDivider.isHidden = !hasPreview
         emptyLabel.isHidden = state != .empty
@@ -237,6 +274,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         let listWidth = hasPreview ? Self.viewListWidth : width
         scrollView.frame = NSRect(x: 0, y: Self.cardHintsHeight, width: listWidth, height: bodyHeight)
         gridScrollView.frame = NSRect(x: 0, y: Self.cardHintsHeight, width: width, height: bodyHeight)
+        formView.frame = NSRect(x: 0, y: Self.cardHintsHeight, width: width, height: max(height - Self.cardHintsHeight, 0))
         previewDivider.frame = NSRect(x: listWidth, y: Self.cardHintsHeight + 8, width: 1, height: max(bodyHeight - 16, 0))
         previewView.frame = NSRect(
             x: listWidth + 1, y: Self.cardHintsHeight, width: width - listWidth - 1, height: bodyHeight)
@@ -263,11 +301,28 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         )
         gridDetailLabel.frame = NSRect(
             x: 20, y: (Self.cardHintsHeight - 16) / 2, width: max(hintsView.frame.minX - 32, 0), height: 16)
+        noticeLabel.frame = gridDetailLabel.frame
+    }
+
+    /// The notice takes the place of a grid's detail line while there is one.
+    private func updateNoticeVisibility() {
+        let hasFooter = switch cardState {
+        case .results, .view, .grid, .form: true
+        case .hidden, .empty: false
+        }
+        let hasNotice = !noticeLabel.stringValue.isEmpty
+        noticeLabel.isHidden = !hasFooter || !hasNotice
+        gridDetailLabel.isHidden = cardState != .grid || hasNotice
     }
 
     /// Whether the open plugin view is a grid.
     private var isGrid: Bool {
-        model.openView?.viewLayout == .grid
+        model.openLayout == .grid
+    }
+
+    /// Whether the open plugin view is a form.
+    private var isForm: Bool {
+        model.formFields != nil
     }
 
     /// Moves the card to `state`: fading it in or out, or animating its height.
@@ -419,8 +474,14 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
 
     // MARK: - Model → view
 
+    /// Identifies the open view or subview, or `nil` in the search.
+    private var openViewKey: String? {
+        model.openView.map { "\($0.id)/\(model.openViewID ?? "")" }
+    }
+
     private func resultsChanged() {
-        if shownViewID != model.openView?.id { viewChanged() }
+        let enteringForm = shownViewID != openViewKey && isForm
+        if shownViewID != openViewKey { viewChanged() }
         // Empty results only hide the list, leaving its rows as they are, so the next query
         // changes as few rows as possible.
         if !model.items.isEmpty {
@@ -436,31 +497,69 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         if clearButton.isHidden == hasQuery {
             clearButton.isHidden = !hasQuery
         }
-        let state: CardState = if model.openView != nil {
+        let state: CardState = if isForm {
+            .form
+        } else if model.openView != nil {
             model.items.isEmpty ? .empty : isGrid ? .grid : .view(preview: model.items.contains { $0.result.preview != nil })
         } else if !model.items.isEmpty {
             .results(rows: model.items.count)
         } else {
             hasQuery ? .empty : .hidden
         }
+        if state == .empty {
+            // Asked each time, since the plugin's reason (its storage failing, say) can change.
+            let message = model.openView.map { $0.emptyViewMessage(for: model.openViewID) ?? "Nothing here yet" }
+                ?? "No results"
+            if emptyLabel.stringValue != message { emptyLabel.stringValue = message }
+        }
         setCardState(state)
+        if enteringForm {
+            // The form takes the keys once it's on screen; the capsule shows its heading.
+            (view.window as? LauncherPanel)?.formView = formView
+            formView.focusFirstField()
+            searchField.isHidden = true
+            formTitleLabel.isHidden = false
+            capsuleIcon.image = Self.formIcon
+        }
         selectionChanged(animated: false)
     }
 
-    /// Entering or leaving a plugin's view: the field shows the view's (empty) search and
-    /// placeholder.
+    /// Entering or leaving a plugin's view or subview: the field shows the view's (empty)
+    /// search and placeholder, or a form replaces it, and leaving a form gives the field back
+    /// the keys.
     private func viewChanged() {
-        shownViewID = model.openView?.id
+        shownViewID = openViewKey
         searchField.stringValue = model.query
-        searchField.placeholderString = model.openView.map { "Search \($0.viewTitle ?? $0.name)…" }
-            ?? SearchField.defaultPlaceholder
-        emptyLabel.stringValue = model.openView == nil ? "No results" : "Nothing here yet"
+        searchField.placeholderString = model.openTitle.map { "Search \($0)…" } ?? SearchField.defaultPlaceholder
+        if let fields = model.formFields {
+            formView.show(fields)
+            formTitleLabel.stringValue = model.openTitle ?? ""
+        } else if searchField.isHidden {
+            // Ends the form's editing (committing any composition) before its fields go.
+            formView.show([])  // drops the draft
+            formTitleLabel.isHidden = true
+            capsuleIcon.image = Self.searchIcon
+            searchField.isHidden = false
+            view.window?.makeFirstResponder(searchField)
+        }
     }
 
-    /// Moves the highlight, and sets the heading and hints for the selected row's plugin and
-    /// actions, and the preview in a plugin's view. Only touches them when they change, since
-    /// even an identical `stringValue` redraws its label.
+    private struct Hint: Equatable {
+        var keys: String
+        var action: String
+    }
+
+    /// Moves the highlight, and sets the heading, notice and hints for the selected row's
+    /// plugin and actions, and the preview in a plugin's view. Only touches them when they
+    /// change, since even an identical `stringValue` redraws its label.
     private func selectionChanged(animated: Bool) {
+        if isForm {
+            showFooter(Footer(
+                label: "",
+                hints: [Hint(keys: "⇥", action: "Next"), Hint(keys: "⌘↩", action: "Save"), Hint(keys: "esc", action: "Back")],
+                notice: "", isWarning: false))
+            return
+        }
         let index = model.items.indices.contains(model.selection) ? model.selection : nil
         guard let item = model.selectedItem else {
             resultsList.select(nil, animated: false)
@@ -477,20 +576,29 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
                 previewView.show(item.result.preview, detail: view.previewDetail(for: item.result))
             }
         }
-        let plugin = model.plugin(for: item)
-        let label = if let view = model.openView {
-            view.viewTitle ?? view.name
-        } else {
-            plugin?.sectionTitle ?? ""
+        let label = model.openTitle ?? model.plugin(for: item)?.sectionTitle ?? ""
+        var hints = zip(Self.actionKeys, item.result.actions)
+            .filter { !$0.1.isDestructive }
+            .map { Hint(keys: $0, action: $1.title) }
+        var notice = model.notice ?? ""
+        let pending = model.pendingDeletion == item
+        if let destructive = item.result.actions.first(where: \.isDestructive) {
+            hints.append(Hint(keys: Self.destructiveKey, action: pending ? "Confirm" : destructive.title))
+            if pending { notice = "Press \(Self.destructiveKey) again to \(destructive.title.lowercased())" }
         }
-        let actions = item.result.actions.prefix(Self.actionKeys.count).map(\.title)
-        let footer = Footer(label: label, actions: actions, inView: model.openView != nil)
+        hints.append(Hint(keys: "esc", action: model.openView != nil ? "Back" : "Close"))
+        showFooter(Footer(label: label, hints: hints, notice: notice, isWarning: pending))
+    }
+
+    private func showFooter(_ footer: Footer) {
         guard footer != lastFooter else { return }
         lastFooter = footer
-        sectionLabel.stringValue = label
-        hintsView.hints = zip(Self.actionKeys, actions).map { ($0, $1) }
-            + [("esc", footer.inView ? "Back" : "Close")]
+        sectionLabel.stringValue = footer.label
+        noticeLabel.stringValue = footer.notice
+        noticeLabel.textColor = footer.isWarning ? .systemRed : .secondaryLabelColor
+        hintsView.hints = footer.hints.map { ($0.keys, $0.action) }
         layOutHints()
+        updateNoticeVisibility()
     }
 
     @objc private func clearQuery() {
@@ -506,6 +614,12 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     // While an input method is composing, it consumes ↩/↑/↓/Esc itself, so these
     // commands only arrive when the text is plain.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        // ⌃⌫ arrives as `deleteBackwardByDecomposingPreviousCharacter:`, so it's recognized by
+        // its key: on a row with a destructive action it never edits the query or closes the
+        // view. Elsewhere it edits the query as usual.
+        if Self.isControlDelete(NSApp.currentEvent), model.performDestructive() {
+            return true
+        }
         if isGrid, let delta = gridStep(for: selector) {
             model.moveSelection(by: delta)
             return true
@@ -551,6 +665,14 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         guard let event, event.type == .keyDown else { return false }
         return event.modifierFlags.contains(.command)
             && (event.keyCode == 36 || event.keyCode == 76) // return, keypad enter
+    }
+
+    /// ⌃⌫: delete (backspace) with Control and no other modifier.
+    static func isControlDelete(_ event: NSEvent?) -> Bool {
+        guard let event, event.type == .keyDown, event.keyCode == 51 else { return false }  // kVK_Delete
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            .subtracting([.capsLock, .numericPad, .function])
+        return flags == .control
     }
 }
 

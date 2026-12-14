@@ -43,8 +43,33 @@ final class FakePlugin: LauncherPlugin {
 
     func viewResults(for query: String) -> [ResultItem] { viewRows }
 
+    /// Layouts of subviews, by view ID; others use `viewLayout`.
+    var subviewLayouts: [String: ViewLayout] = [:]
+    /// What submitting a form returns.
+    var formOutcome = FormOutcome.done(message: "Saved")
+    /// Called when a form is submitted, e.g. to change `viewRows`.
+    var onSubmit: () -> Void = {}
+
+    func viewTitle(for viewID: String) -> String? { "\(viewTitle ?? id) \(viewID)" }
+
+    func viewLayout(for viewID: String) -> ViewLayout { subviewLayouts[viewID] ?? viewLayout }
+
+    func submitForm(viewID: String, values: [String: String]) -> FormOutcome {
+        log.append("submit \(viewID) \(values.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ","))")
+        onSubmit()
+        return formOutcome
+    }
+
     func didPerform(_ action: ResultAction, on item: ResultItem) {
         log.append("didPerform \(action.title) \(item.id)")
+    }
+
+    /// What a destructive action returns: a failure message, or `nil` when it worked.
+    var destructiveFailure: String?
+
+    func didPerformDestructive(_ action: ResultAction, on item: ResultItem) -> String? {
+        didPerform(action, on: item)
+        return destructiveFailure
     }
 }
 

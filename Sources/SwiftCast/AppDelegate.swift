@@ -104,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let disabled = settings.disabledPlugins.sorted()
         Log.info("disabled plugins: \(disabled.isEmpty ? "none" : disabled.joined(separator: ", "))", category: "plugins")
         host.setDisabled(settings.disabledPlugins)
-        if let view = model.openView, !host.isEnabled(view) { model.closeView() }
+        if let view = model.openView, !host.isEnabled(view) { model.closeAllViews() }
         hotKeys.registerViewHotKeys()
         model.refresh()
         // Until launch has activated the plugins, that does it.
