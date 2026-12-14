@@ -1,4 +1,5 @@
 import Foundation
+import SQLiteData
 import SwiftCastPluginKit
 import Testing
 @testable import AppsPlugin
@@ -54,16 +55,33 @@ final class AppsPluginTests {
         #expect(plugin.results(for: "ma").map(\.match) == [.prefix, .prefix])
     }
 
-    @Test func handsOverOldLaunchesOnce() {
-        let database = Database.inMemory(schema: AppsPlugin.schema)
-        let lastUsed = Date(timeIntervalSince1970: 1_000_000)
-        database.execute("INSERT INTO launches (app_id, count, last_used) VALUES ('com.apple.Safari', 3, ?)",
-                         [.double(lastUsed.timeIntervalSince1970)])
-        let plugin = AppsPlugin(database: database, preferences: preferences)
+    @Test func handsOverOldLaunchesOnce() throws {
+        let file = URL.temporaryDirectory.appending(path: "\(suite).db")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let lastUsed = Date(timeIntervalSince1970: 1_000_000.25)
+        let legacy = try DatabaseQueue(path: file.path)
+        try legacy.write { db in
+            try db.execute(sql: """
+                CREATE TABLE launches (app_id TEXT PRIMARY KEY, count INTEGER NOT NULL, last_used REAL NOT NULL);
+                INSERT INTO launches VALUES ('com.apple.Safari', 3, 1000000.25);
+                CREATE TABLE search_folders (path TEXT PRIMARY KEY);
+                INSERT INTO search_folders VALUES ('/Applications');
+                """)
+        }
+        try legacy.close()
         var imported: [[UsageRecord]] = []
-        let context = PluginContext(importUsage: { imported.append($0) })
-        plugin.handOverLaunches(to: context)
-        plugin.handOverLaunches(to: context)
+        let context = PluginContext(importUsage: { records in
+            imported.append(records)
+            return true
+        })
+        for _ in 0..<2 {
+            let database = try SwiftCastPluginKit.Database(url: file, schema: AppsPlugin.schema)
+            let plugin = AppsPlugin(database: database, preferences: preferences)
+            plugin.handOverLaunches(to: PluginContext(importUsage: { _ in false }))
+            plugin.handOverLaunches(to: context)
+            let folders = database.read { try #sql("SELECT path FROM search_folders", as: String.self).fetchAll($0) }
+            #expect(folders == ["/Applications"])
+        }
         #expect(imported == [[UsageRecord(id: "com.apple.Safari", count: 3, lastUsed: lastUsed)]])
     }
 

@@ -1,5 +1,14 @@
 import Foundation
+import SQLiteData
 import SwiftCastPluginKit
+
+@Table("usage")
+private struct RecordedUsage {
+    @Column("plugin_id") let pluginID: String
+    @Column("item_id") let itemID: String
+    let count: Int
+    @Column("last_used") let lastUsed: Double
+}
 
 /// Persists how often and how recently the user picked each row, from any plugin, to rank the
 /// rows they reach for now first (frecency). Old picks fade with a one-week half-life.
@@ -26,17 +35,16 @@ public final class UsageStore {
     public static let maxBoost = 60
     static let halfLife: TimeInterval = 7 * 24 * 60 * 60
 
-    private let database: Database
+    private let database: SwiftCastPluginKit.Database
     /// All of `usage`, read once: `boost` runs for every row on every keystroke.
     private var records: [Key: Record] = [:]
 
-    public init(database: Database) {
+    public init(database: SwiftCastPluginKit.Database) {
         self.database = database
-        for row in database.rows("SELECT plugin_id, item_id, count, last_used FROM usage") {
-            guard let plugin = row["plugin_id"].text, let item = row["item_id"].text, let count = row["count"].int,
-                  let lastUsed = row["last_used"].double else { continue }
-            records[Key(pluginID: plugin, itemID: item)] =
-                Record(count: Int(count), lastUsed: Date(timeIntervalSince1970: lastUsed))
+        let rows = database.read { try RecordedUsage.fetchAll($0) } ?? []
+        for row in rows {
+            records[Key(pluginID: row.pluginID, itemID: row.itemID)] =
+                Record(count: row.count, lastUsed: Date(timeIntervalSince1970: row.lastUsed))
         }
     }
 
@@ -47,34 +55,40 @@ public final class UsageStore {
     }
 
     public func increment(_ key: Key, at now: Date = Date()) {
-        add(key, count: 1, lastUsed: now)
+        self.import([UsageRecord(id: key.itemID, count: 1, lastUsed: now)], for: key.pluginID)
     }
 
     /// Adds usage a plugin kept before the app did, to whatever is recorded already.
-    public func `import`(_ usage: [UsageRecord], for pluginID: String) {
-        database.transaction {
-            for record in usage where record.count > 0 {
-                add(Key(pluginID: pluginID, itemID: record.id), count: record.count, lastUsed: record.lastUsed)
-            }
+    @discardableResult
+    public func `import`(_ usage: [UsageRecord], for pluginID: String) -> Bool {
+        let additions = usage.filter { $0.count > 0 }
+        guard !additions.isEmpty else { return false }
+        for addition in additions {
+            let key = Key(pluginID: pluginID, itemID: addition.id)
+            var record = records[key] ?? Record(count: 0, lastUsed: addition.lastUsed)
+            record.count += addition.count
+            record.lastUsed = max(record.lastUsed, addition.lastUsed)
+            records[key] = record
         }
-    }
-
-    private func add(_ key: Key, count: Int, lastUsed: Date) {
-        var record = records[key] ?? Record(count: 0, lastUsed: lastUsed)
-        record.count += count
-        record.lastUsed = max(record.lastUsed, lastUsed)
-        records[key] = record
-        database.execute("""
-            INSERT INTO usage (plugin_id, item_id, count, last_used) VALUES (?, ?, ?, ?)
-            ON CONFLICT (plugin_id, item_id) DO UPDATE SET
-                count = count + excluded.count, last_used = max(last_used, excluded.last_used)
-            """, [.text(key.pluginID), .text(key.itemID), .int(Int64(count)), .double(lastUsed.timeIntervalSince1970)])
+        let committed = database.write { db in
+            for addition in additions {
+                let timestamp = addition.lastUsed.timeIntervalSince1970
+                try #sql("""
+                    INSERT INTO usage (plugin_id, item_id, count, last_used)
+                    VALUES (\(bind: pluginID), \(bind: addition.id), \(bind: addition.count), \(bind: timestamp))
+                    ON CONFLICT (plugin_id, item_id) DO UPDATE SET
+                        count = count + excluded.count, last_used = max(last_used, excluded.last_used)
+                    """).execute(db)
+            }
+            return true
+        }
+        return committed == true && database.isPersistent
     }
 
     /// Forgets all usage.
     public func clear() {
         records = [:]
-        database.execute("DELETE FROM usage")
+        database.write { try RecordedUsage.delete().execute($0) }
     }
 
     /// Up to `maxBoost` points: grows logarithmically with the pick count and halves for every

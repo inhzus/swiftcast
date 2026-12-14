@@ -28,7 +28,6 @@ public final class ClipboardPlugin: LauncherPlugin {
         CREATE TABLE IF NOT EXISTS entries (
             id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT, image_file TEXT,
             width INTEGER, height INTEGER, hash TEXT NOT NULL UNIQUE, copied_at REAL NOT NULL);
-        DROP TABLE IF EXISTS settings;
         """
 
     let store: ClipboardStore

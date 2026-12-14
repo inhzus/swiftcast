@@ -1,26 +1,32 @@
 import Foundation
+import SQLiteData
 import SwiftCastPluginKit
 
 /// Small values that belong to this Mac rather than to the user's settings, such as where the
 /// panel sits on these displays: the `state` table of `swiftcast.db`.
 @MainActor
 public final class LocalState {
-    private let database: Database
+    private let database: SwiftCastPluginKit.Database
 
-    public init(database: Database) {
+    public init(database: SwiftCastPluginKit.Database) {
         self.database = database
     }
 
     public func string(_ key: String) -> String? {
-        database.rows("SELECT value FROM state WHERE key = ?", [.text(key)]).first?["value"].text
+        database.read { db in
+            try #sql("SELECT value FROM state WHERE key = \(bind: key)", as: String.self).fetchOne(db)
+        } ?? nil
     }
 
     /// Saves `value` under `key`; `nil` removes it.
     public func set(_ value: String?, forKey key: String) {
-        if let value {
-            database.execute("INSERT OR REPLACE INTO state (key, value) VALUES (?, ?)", [.text(key), .text(value)])
-        } else {
-            database.execute("DELETE FROM state WHERE key = ?", [.text(key)])
+        database.write { db in
+            if let value {
+                try #sql("INSERT OR REPLACE INTO state (key, value) VALUES (\(bind: key), \(bind: value))")
+                    .execute(db)
+            } else {
+                try #sql("DELETE FROM state WHERE key = \(bind: key)").execute(db)
+            }
         }
     }
 

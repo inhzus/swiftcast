@@ -1,5 +1,13 @@
 import Foundation
+import SQLiteData
 import SwiftCastPluginKit
+
+@Table("launches")
+private struct Launch {
+    @Column("app_id") let appID: String
+    let count: Int
+    @Column("last_used") let lastUsed: Double
+}
 
 /// App search: finds installed apps by fuzzy name, ranked by how often and how recently
 /// they were opened (usage the app keeps). ↩ opens the app, ⌘↩ shows it in Finder.
@@ -28,18 +36,17 @@ public final class AppsPlugin: LauncherPlugin {
 
     /// Schema of `apps.db`.
     static let schema = """
-        DROP TABLE IF EXISTS search_folders;
         CREATE TABLE IF NOT EXISTS launches (
             app_id TEXT PRIMARY KEY, count INTEGER NOT NULL, last_used REAL NOT NULL);
         """
 
-    let database: Database
+    let database: SwiftCastPluginKit.Database
 
     public convenience init() {
         self.init(database: .open("apps", schema: Self.schema), preferences: PluginPreferences(pluginID: "apps"))
     }
 
-    init(database: Database, preferences: PluginPreferences) {
+    init(database: SwiftCastPluginKit.Database, preferences: PluginPreferences) {
         self.database = database
         engine = SearchEngine()
         settings = AppsSettings(preferences: preferences)
@@ -58,15 +65,11 @@ public final class AppsPlugin: LauncherPlugin {
 
     /// Gives the app the launches this plugin counted before the app kept usage, once.
     func handOverLaunches(to context: PluginContext) {
-        var launches: [UsageRecord] = []
-        for row in database.rows("SELECT app_id, count, last_used FROM launches") {
-            guard let id = row["app_id"].text, let count = row["count"].int, let lastUsed = row["last_used"].double
-            else { continue }
-            launches.append(UsageRecord(id: id, count: Int(count), lastUsed: Date(timeIntervalSince1970: lastUsed)))
-        }
-        guard !launches.isEmpty else { return }
-        context.importUsage(launches)
-        database.execute("DELETE FROM launches")
+        guard let launches = database.read({ try Launch.fetchAll($0) }), !launches.isEmpty else { return }
+        let imported = context.importUsage(launches.map {
+            UsageRecord(id: $0.appID, count: $0.count, lastUsed: Date(timeIntervalSince1970: $0.lastUsed))
+        })
+        if imported { database.write { try Launch.delete().execute($0) } }
     }
 
     public func results(for query: String) -> [ResultItem] {

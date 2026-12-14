@@ -1,5 +1,13 @@
 import Foundation
+import SQLiteData
 import SwiftCastPluginKit
+
+@Table("recents")
+private struct RecentEmoji {
+    let emoji: String
+    let count: Int
+    @Column("used_at") let usedAt: Double
+}
 
 /// The emoji the user picked, most recent first, with how often, kept in the `Database`.
 @MainActor
@@ -10,17 +18,17 @@ final class RecentEmojis {
         var usedAt: Date
     }
 
-    private let database: Database
+    private let database: SwiftCastPluginKit.Database
     /// Most recent first.
     private(set) var entries: [Entry] = []
 
-    init(database: Database) {
+    init(database: SwiftCastPluginKit.Database) {
         self.database = database
-        entries = database.rows("SELECT emoji, count, used_at FROM recents ORDER BY used_at DESC").compactMap { row in
-            guard let glyph = row["emoji"].text, let count = row["count"].int, let usedAt = row["used_at"].double
-            else { return nil }
-            return Entry(glyph: glyph, count: Int(count), usedAt: Date(timeIntervalSince1970: usedAt))
-        }
+        entries = database.read { db in
+            try RecentEmoji.order { $0.usedAt.desc() }.fetchAll(db).map {
+                Entry(glyph: $0.emoji, count: $0.count, usedAt: Date(timeIntervalSince1970: $0.usedAt))
+            }
+        } ?? []
     }
 
     /// How often `glyph` was picked.
@@ -32,14 +40,16 @@ final class RecentEmojis {
         let count = count(of: glyph) + 1
         entries.removeAll { $0.glyph == glyph }
         entries.insert(Entry(glyph: glyph, count: count, usedAt: date), at: 0)
-        database.execute("""
-            INSERT INTO recents (emoji, count, used_at) VALUES (?, 1, ?)
-            ON CONFLICT(emoji) DO UPDATE SET count = count + 1, used_at = excluded.used_at
-            """, [.text(glyph), .double(date.timeIntervalSince1970)])
+        database.write { db in
+            try #sql("""
+                INSERT INTO recents (emoji, count, used_at) VALUES (\(bind: glyph), 1, \(bind: date.timeIntervalSince1970))
+                ON CONFLICT(emoji) DO UPDATE SET count = count + 1, used_at = excluded.used_at
+                """).execute(db)
+        }
     }
 
     func clear() {
         entries = []
-        database.execute("DELETE FROM recents")
+        database.write { try RecentEmoji.delete().execute($0) }
     }
 }

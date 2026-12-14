@@ -47,7 +47,8 @@ struct PluginHostTests {
         await host.start()
         let context = try #require(on.context)
 
-        context.importUsage([UsageRecord(id: "row", count: 3, lastUsed: Date())])
+        // The in-memory store can rank the row, but the plugin must keep its copy.
+        #expect(!context.importUsage([UsageRecord(id: "row", count: 3, lastUsed: Date())]))
         #expect(usage.count(for: UsageStore.Key(pluginID: "on", itemID: "row")) == 3)
         #expect(context.usageBoost("row") > 0)
         #expect(context.usageBoost("other") == 0)

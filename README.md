@@ -12,8 +12,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/inhzus/swiftcast" alt="License"></a>
 </p>
 
-Press a shortcut, type a few letters, press ↩. SwiftCast is built for latency and has no
-dependencies. It needs no special permissions, except Accessibility access to paste from
+Press a shortcut, type a few letters, press ↩. SwiftCast stores history locally with
+[SQLiteData](https://github.com/pointfreeco/sqlite-data). It needs no special permissions, except Accessibility access to paste from
 clipboard history or the emoji picker and Full Disk Access to show and hide menu bar apps. Settings → General
 lists what the features you turned on need, and whether SwiftCast has it.
 

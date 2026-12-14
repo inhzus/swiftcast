@@ -1,7 +1,20 @@
 import CryptoKit
 import Foundation
 import ImageIO
+import SQLiteData
 import SwiftCastPluginKit
+
+@Table("entries")
+private struct StoredClip {
+    let id: Int64
+    let kind: String
+    let text: String?
+    @Column("image_file") let imageFile: String?
+    let width: Int?
+    let height: Int?
+    let hash: String
+    @Column("copied_at") let copiedAt: Double
+}
 
 /// Something copied, ready to store.
 enum Clip: Equatable, Sendable {
@@ -30,7 +43,7 @@ final class ClipboardStore {
     static let defaultMaxItems = 1000
     static let maxItemsRange = 1...999_999
 
-    private let database: Database
+    private let database: SwiftCastPluginKit.Database
     let imageDirectory: URL
     private(set) var entries: [Entry] = []
     /// IDs for entries the database failed to save, which stay in memory only.
@@ -51,15 +64,14 @@ final class ClipboardStore {
     private let preferences: PluginPreferences
     private var observer: DefaultsObserver?
 
-    init(database: Database, preferences: PluginPreferences, imageDirectory: URL) {
+    init(database: SwiftCastPluginKit.Database, preferences: PluginPreferences, imageDirectory: URL) {
         self.database = database
         self.preferences = preferences
         self.imageDirectory = imageDirectory
         maxItems = Self.savedMaxItems(preferences)
-        entries = database.rows("""
-            SELECT id, kind, text, image_file, width, height, hash, copied_at FROM entries
-            ORDER BY copied_at DESC, id DESC
-            """).compactMap(Self.entry)
+        entries = database.read { db in
+            try StoredClip.order { ($0.copiedAt.desc(), $0.id.desc()) }.fetchAll(db).compactMap(Self.entry)
+        } ?? []
         // Picks up edits made outside the app; the app's own writes find nothing changed.
         observer = preferences.observe { [weak self] in
             guard let self else { return }
@@ -122,33 +134,34 @@ final class ClipboardStore {
             var entry = entries.remove(at: index)
             entry.copiedAt = now
             entries.insert(entry, at: 0)
-            database.execute("UPDATE entries SET copied_at = ? WHERE id = ?",
-                             [.double(now.timeIntervalSince1970), .int(entry.id)])
+            database.write { db in
+                try #sql("UPDATE entries SET copied_at = \(bind: now.timeIntervalSince1970) WHERE id = \(bind: entry.id)")
+                    .execute(db)
+            }
             return
         }
 
-        let saved: Bool
-        switch prepared.content {
-        case .text(let text):
-            saved = database.execute(
-                "INSERT INTO entries (kind, text, hash, copied_at) VALUES ('text', ?, ?, ?)",
-                [.text(text), .text(hash), .double(now.timeIntervalSince1970)])
-        case .image(let file, let width, let height):
-            // The history may have been cleared, deleting the file, while the image was prepared.
-            guard FileManager.default.fileExists(atPath: imageURL(file).path) else { return }
-            saved = database.execute("""
-                INSERT INTO entries (kind, image_file, width, height, hash, copied_at)
-                VALUES ('image', ?, ?, ?, ?, ?)
-                """, [.text(file), .int(Int64(width)), .int(Int64(height)), .text(hash),
-                      .double(now.timeIntervalSince1970)])
+        // The history may have been cleared, deleting the file, while the image was prepared.
+        if case .image(let file, _, _) = prepared.content,
+           !FileManager.default.fileExists(atPath: imageURL(file).path) { return }
+        let savedID = database.write { db in
+            let timestamp = now.timeIntervalSince1970
+            switch prepared.content {
+            case .text(let text):
+                try #sql("""
+                    INSERT INTO entries (kind, text, hash, copied_at)
+                    VALUES ('text', \(bind: text), \(bind: hash), \(bind: timestamp))
+                    """).execute(db)
+            case .image(let file, let width, let height):
+                try #sql("""
+                    INSERT INTO entries (kind, image_file, width, height, hash, copied_at)
+                    VALUES ('image', \(bind: file), \(bind: width), \(bind: height), \(bind: hash), \(bind: timestamp))
+                    """).execute(db)
+            }
+            return db.lastInsertedRowID
         }
-        let id: Int64
-        if saved {
-            id = database.lastInsertRowID
-        } else {
-            id = nextUnsavedID
-            nextUnsavedID -= 1
-        }
+        let id = savedID ?? nextUnsavedID
+        if savedID == nil { nextUnsavedID -= 1 }
         entries.insert(Entry(id: id, content: prepared.content, hash: hash, copiedAt: now), at: 0)
         prune()
     }
@@ -168,31 +181,31 @@ final class ClipboardStore {
         guard !removed.isEmpty else { return }
         let ids = Set(removed.map(\.id))
         entries.removeAll { ids.contains($0.id) }
-        database.transaction {
+        let deleted = database.write { db in
             for entry in removed {
-                database.execute("DELETE FROM entries WHERE id = ?", [.int(entry.id)])
+                try #sql("DELETE FROM entries WHERE id = \(bind: entry.id)").execute(db)
             }
+            return true
         }
+        guard deleted == true else { return }
         for case .image(let file, _, _) in removed.map(\.content) {
             try? FileManager.default.removeItem(at: imageURL(file))
         }
     }
 
-    private static func entry(from row: Database.Row) -> Entry? {
-        guard let id = row["id"].int, let kind = row["kind"].text, let hash = row["hash"].text,
-              let copiedAt = row["copied_at"].double else { return nil }
+    private static func entry(from row: StoredClip) -> Entry? {
         let content: Entry.Content
-        switch kind {
+        switch row.kind {
         case "text":
-            guard let text = row["text"].text else { return nil }
+            guard let text = row.text else { return nil }
             content = .text(text)
         case "image":
-            guard let file = row["image_file"].text else { return nil }
-            content = .image(file: file, width: Int(row["width"].int ?? 0), height: Int(row["height"].int ?? 0))
+            guard let file = row.imageFile else { return nil }
+            content = .image(file: file, width: row.width ?? 0, height: row.height ?? 0)
         default:
             return nil
         }
-        return Entry(id: id, content: content, hash: hash, copiedAt: Date(timeIntervalSince1970: copiedAt))
+        return Entry(id: row.id, content: content, hash: row.hash, copiedAt: Date(timeIntervalSince1970: row.copiedAt))
     }
 
     nonisolated private static func hash(_ clip: Clip) -> String {
