@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a universal release binary and wraps it in an app.
+# Builds a native arm64 release binary and wraps it in an app.
 #
 #   FLAVOR         dev (default): "build/SwiftCast Dev.app", ID io.zunish.swiftcast.dev, so it
 #                  keeps its own settings, data and permission grants apart from the installed
@@ -13,11 +13,21 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+if [[ "$(uname -m)" != arm64 ]]; then
+    echo "SwiftCast requires an Apple silicon Mac running a native arm64 shell." >&2
+    exit 1
+fi
+
 scripts/make-emoji-data.sh
 
-ARCHS=(--arch arm64 --arch x86_64)
-swift build -c release "${ARCHS[@]}"
-BIN_DIR="$(swift build -c release "${ARCHS[@]}" --show-bin-path)"
+# Use SwiftPM's native build path. Swift 6.3.3's universal build loses macro targets.
+swift build -c release
+BIN_DIR="$(swift build -c release --show-bin-path)"
+ARCHS="$(lipo -archs "$BIN_DIR/SwiftCast")"
+if [[ "$ARCHS" != arm64 ]]; then
+    echo "Expected an arm64-only SwiftCast executable, got $ARCHS" >&2
+    exit 1
+fi
 
 FLAVOR="${FLAVOR:-dev}"
 case "$FLAVOR" in

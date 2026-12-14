@@ -42,7 +42,7 @@ lists what the features you turned on need, and whether SwiftCast has it.
 
 ## Install
 
-Requires macOS 26 Tahoe or later, on Apple silicon or Intel.
+Requires an Apple silicon Mac running macOS 26 Tahoe or later.
 
 **Homebrew**
 
