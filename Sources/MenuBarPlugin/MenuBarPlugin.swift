@@ -1,4 +1,5 @@
 import AppKit
+import SQLiteData
 import SwiftCastPluginKit
 
 /// Menu Bar Apps: a view in the launcher (type "menu bar") that shows or hides any app's icons
@@ -30,7 +31,7 @@ public final class MenuBarPlugin: LauncherPlugin {
     private(set) var apps: [MenuBarApp] = []
 
     private let store: any MenuBarListStore
-    private let database: Database
+    private let database: SwiftCastPluginKit.Database
     private let resolve: @MainActor ([MenuBarRecord]) -> [MenuBarApp]
     private var context: PluginContext?
     /// Reads and writes run one after another, in order, off the main actor.
@@ -38,11 +39,11 @@ public final class MenuBarPlugin: LauncherPlugin {
     private var isRefreshing = false
 
     public convenience init() {
-        self.init(store: ControlCenterMenuBarList(), database: Database.open("menuBar", schema: Self.schema),
+        self.init(store: ControlCenterMenuBarList(), database: .open("menuBar", schema: Self.schema),
                   resolve: MenuBarApp.resolve)
     }
 
-    init(store: any MenuBarListStore, database: Database,
+    init(store: any MenuBarListStore, database: SwiftCastPluginKit.Database,
          resolve: @escaping @MainActor ([MenuBarRecord]) -> [MenuBarApp]) {
         self.store = store
         self.database = database
@@ -215,7 +216,9 @@ public final class MenuBarPlugin: LauncherPlugin {
 
     /// The keys Hide Menu Bar Apps hid and Restore will show again.
     var hiddenByUs: Set<String> {
-        Set(database.rows("SELECT key FROM hidden").compactMap { $0[0].text })
+        database.read { db in
+            try Set(#sql("SELECT key FROM hidden", as: String.self).fetchAll(db))
+        } ?? []
     }
 
     /// The apps Restore shows: the ones Hide hid, or, when it hid none, every hidden one.
@@ -228,8 +231,10 @@ public final class MenuBarPlugin: LauncherPlugin {
         let keys = apps.filter(\.isShown).map(\.key)
         guard !keys.isEmpty else { return }
         // Added to what an earlier Hide saved, so hiding twice still restores everything.
-        database.transaction {
-            for key in keys { database.execute("INSERT OR IGNORE INTO hidden (key) VALUES (?)", [.text(key)]) }
+        database.write { db in
+            for key in keys {
+                try #sql("INSERT OR IGNORE INTO hidden (key) VALUES (\(bind: key))").execute(db)
+            }
         }
         Log.info("hiding \(keys.count) menu bar apps", category: "menuBar")
         write(Dictionary(uniqueKeysWithValues: keys.map { ($0, false) }))
@@ -237,7 +242,7 @@ public final class MenuBarPlugin: LauncherPlugin {
 
     func restore() {
         let keys = restoreTargets
-        database.execute("DELETE FROM hidden")
+        database.write { try #sql("DELETE FROM hidden").execute($0) }
         guard !keys.isEmpty else { return }
         Log.info("restoring \(keys.count) menu bar apps", category: "menuBar")
         write(Dictionary(uniqueKeysWithValues: keys.map { ($0, true) }))
@@ -245,7 +250,9 @@ public final class MenuBarPlugin: LauncherPlugin {
 
     func setShown(_ shown: Bool, key: String) {
         // Shown by hand, it's no longer Hide's to restore.
-        if shown { database.execute("DELETE FROM hidden WHERE key = ?", [.text(key)]) }
+        if shown {
+            database.write { try #sql("DELETE FROM hidden WHERE key = \(bind: key)").execute($0) }
+        }
         write([key: shown])
     }
 

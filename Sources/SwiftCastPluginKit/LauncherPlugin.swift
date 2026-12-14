@@ -110,11 +110,12 @@ public struct PluginContext {
     /// within `resultLimit` include the ones the user reaches for.
     public let usageBoost: (String) -> Int
     /// Hands the app usage the plugin recorded itself before the app kept it.
-    public let importUsage: ([UsageRecord]) -> Void
+    /// Returns true only when the plugin can safely delete its copy.
+    public let importUsage: ([UsageRecord]) -> Bool
 
     public init(resultsDidChange: @escaping () -> Void = {},
                 usageBoost: @escaping (String) -> Int = { _ in 0 },
-                importUsage: @escaping ([UsageRecord]) -> Void = { _ in }) {
+                importUsage: @escaping ([UsageRecord]) -> Bool = { _ in false }) {
         self.resultsDidChange = resultsDidChange
         self.usageBoost = usageBoost
         self.importUsage = importUsage

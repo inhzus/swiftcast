@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SQLiteData
 import SwiftCastPluginKit
 
 /// How many times a day the user ran an action on each plugin's rows, and on each row of the
@@ -59,12 +60,12 @@ public final class UsageStats {
         public var count: Int
     }
 
-    @ObservationIgnored private let database: Database
+    @ObservationIgnored private let database: SwiftCastPluginKit.Database
     @ObservationIgnored private let calendar: Calendar
     /// Bumped by every write; the queries read it, so observers see the counts change.
     private var revision = 0
 
-    public init(database: Database, calendar: Calendar = .current) {
+    public init(database: SwiftCastPluginKit.Database, calendar: Calendar = .current) {
         self.database = database
         self.calendar = calendar
     }
@@ -84,19 +85,20 @@ public final class UsageStats {
     /// Counts one use of `pluginID`, and of `item` when given.
     func record(pluginID: String, item: Item? = nil, at now: Date = Date()) {
         let day = Self.dayString(now, calendar: calendar)
-        database.transaction {
-            database.execute("""
-                INSERT INTO daily_plugin_usage (day, plugin_id, count) VALUES (?, ?, 1)
+        database.write { db in
+            try #sql("""
+                INSERT INTO daily_plugin_usage (day, plugin_id, count) VALUES (\(bind: day), \(bind: pluginID), 1)
                 ON CONFLICT (day, plugin_id) DO UPDATE SET count = count + 1
-                """, [.text(day), .text(pluginID)])
+                """).execute(db)
             if let item {
-                database.execute("""
+                let icon = item.iconPath.map(QueryBinding.text) ?? .null
+                try #sql("""
                     INSERT INTO daily_item_usage (day, plugin_id, item_id, title, icon_path, count)
-                    VALUES (?, ?, ?, ?, ?, 1)
+                    VALUES (\(bind: day), \(bind: pluginID), \(bind: item.id), \(bind: item.title),
+                            \(icon), 1)
                     ON CONFLICT (day, plugin_id, item_id) DO UPDATE SET
                         count = count + 1, title = excluded.title, icon_path = excluded.icon_path
-                    """, [.text(day), .text(pluginID), .text(item.id), .text(item.title),
-                          item.iconPath.map { .text($0) } ?? .null])
+                    """).execute(db)
             }
         }
         revision += 1
@@ -105,15 +107,16 @@ public final class UsageStats {
     /// The most used plugins in `range`, most used first.
     public func topPlugins(in range: Range, limit: Int = 10, now: Date = Date()) -> [PluginCount] {
         _ = revision
-        return database.rows("""
-            SELECT plugin_id, SUM(count) AS total FROM daily_plugin_usage
-            WHERE day >= ? GROUP BY plugin_id
-            ORDER BY total DESC, plugin_id LIMIT ?
-            """, [.text(cutoff(range, now: now)), .int(Int64(limit))]
-        ).compactMap { row in
-            guard let id = row["plugin_id"].text, let total = row["total"].int else { return nil }
-            return PluginCount(id: id, count: Int(total))
-        }
+        let start = cutoff(range, now: now)
+        return database.read { db in
+            try #sql("""
+                SELECT plugin_id, SUM(count) AS total FROM daily_plugin_usage
+                WHERE day >= \(bind: start) GROUP BY plugin_id
+                ORDER BY total DESC, plugin_id LIMIT \(bind: limit)
+                """, as: (String, Int).self).fetchAll(db).map { id, count in
+                    PluginCount(id: id, count: count)
+                }
+        } ?? []
     }
 
     /// `pluginID`'s most used rows in `range`, most used first, with the title and icon they
@@ -121,23 +124,23 @@ public final class UsageStats {
     public func topItems(pluginID: String, in range: Range, limit: Int = 10, now: Date = Date()) -> [ItemCount] {
         _ = revision
         // SQLite takes the bare columns from the row that holds `MAX(day)`.
-        return database.rows("""
-            SELECT item_id, title, icon_path, MAX(day), SUM(count) AS total FROM daily_item_usage
-            WHERE plugin_id = ? AND day >= ? GROUP BY item_id
-            ORDER BY total DESC, title LIMIT ?
-            """, [.text(pluginID), .text(cutoff(range, now: now)), .int(Int64(limit))]
-        ).compactMap { row in
-            guard let id = row["item_id"].text, let title = row["title"].text,
-                  let total = row["total"].int else { return nil }
-            return ItemCount(id: id, title: title, iconPath: row["icon_path"].text, count: Int(total))
-        }
+        let start = cutoff(range, now: now)
+        return database.read { db in
+            try #sql("""
+                SELECT item_id, title, icon_path, MAX(day), SUM(count) AS total FROM daily_item_usage
+                WHERE plugin_id = \(bind: pluginID) AND day >= \(bind: start) GROUP BY item_id
+                ORDER BY total DESC, title LIMIT \(bind: limit)
+                """, as: (String, String, String?, String, Int).self).fetchAll(db).map { id, title, icon, _, count in
+                    ItemCount(id: id, title: title, iconPath: icon, count: count)
+                }
+        } ?? []
     }
 
     /// Forgets all statistics.
     public func clear() {
-        database.transaction {
-            database.execute("DELETE FROM daily_plugin_usage")
-            database.execute("DELETE FROM daily_item_usage")
+        database.write { db in
+            try #sql("DELETE FROM daily_plugin_usage").execute(db)
+            try #sql("DELETE FROM daily_item_usage").execute(db)
         }
         revision += 1
     }

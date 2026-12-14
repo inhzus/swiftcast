@@ -1,7 +1,45 @@
 # Third-party notices
 
-SwiftCast has no dependencies, but some of its code learns from other projects, and it bundles
-Unicode's emoji data. Their licenses are reproduced here.
+## SQLiteData and dependencies
+
+SwiftCast uses [SQLiteData](https://github.com/pointfreeco/sqlite-data) for local storage.
+The following packages are distributed under the MIT license.
+
+- GRDB.swift — Copyright (C) 2015-2025 Gwendal Roué
+- combine-schedulers — Copyright (c) 2020 Point-Free, Inc.
+- sqlite-data — Copyright (c) 2025 Point-Free, Inc.
+- swift-clocks — Copyright (c) 2022 Point-Free
+- swift-concurrency-extras — Copyright (c) 2023 Point-Free
+- swift-custom-dump — Copyright (c) 2021 Point-Free, Inc.
+- swift-dependencies — Copyright (c) 2022 Point-Free, Inc.
+- swift-identified-collections — Copyright (c) 2021 Point-Free, Inc.
+- swift-issue-reporting — Copyright (c) 2021 Point-Free, Inc.
+- swift-perception — Copyright (c) 2023 Point-Free
+- swift-sharing — Copyright (c) 2024 Point-Free, Inc.
+- swift-structured-queries — Copyright (c) 2025 Point-Free, Inc.
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+[Swift Collections](https://github.com/apple/swift-collections) is distributed under the
+[Apache License 2.0 with the Swift runtime library exception](https://github.com/apple/swift-collections/blob/1.7.7/LICENSE.txt).
 
 ## ClearBar
 

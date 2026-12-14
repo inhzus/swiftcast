@@ -51,14 +51,14 @@ Every feature is a plugin, a SwiftPM target with a clear border:
 
 | Target | What it is | May depend on |
 | --- | --- | --- |
-| `SwiftCastPluginKit` | The plugin contract (`LauncherPlugin`, `ResultItem`, `Effect`), settings descriptions, `Shortcut`, the SQLite `Database` helper, the shared `FuzzyMatcher` | system frameworks |
-| `AppsPlugin` | App search: indexing, pinyin, search folders | `SwiftCastPluginKit` |
+| `SwiftCastPluginKit` | The plugin contract (`LauncherPlugin`, `ResultItem`, `Effect`), settings descriptions, `Shortcut`, the SQLite `Database` helper, the shared `FuzzyMatcher` | `SQLiteData`, system frameworks |
+| `AppsPlugin` | App search: indexing, pinyin, search folders | `SwiftCastPluginKit`, `SQLiteData` |
 | `CalculatorPlugin` | Quick math | `SwiftCastPluginKit` |
-| `ClipboardPlugin` | Clipboard history: pasteboard monitor, store, its own view | `SwiftCastPluginKit` |
+| `ClipboardPlugin` | Clipboard history: pasteboard monitor, store, its own view | `SwiftCastPluginKit`, `SQLiteData` |
 | `SystemSettingsPlugin` | System Settings panes and the items inside them, read from the Settings extensions in `/System/Library/ExtensionKit/Extensions` | `SwiftCastPluginKit` |
-| `MenuBarPlugin` | Menu bar apps: shows and hides apps' menu bar icons by changing macOS 27's list in Control Center's preferences (learned from [ClearBar](https://github.com/limingming66/clear-bar); see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)) | `SwiftCastPluginKit` |
-| `EmojiPlugin` | Emoji picker: a grid of emoji, recently used first, searched by name and keyword in English and the user's languages. Its data (`Sources/EmojiPlugin/Resources`) is generated from Unicode's emoji list and CLDR by `scripts/make-emoji-data.sh` at build time (not in git) | `SwiftCastPluginKit` |
-| `SwiftCastCore` | Host logic without UI: the launcher view model, `PluginHost` (which plugins are on, their lifecycle), shortcut rules, search history, usage, ranking across plugins | `SwiftCastPluginKit` |
+| `MenuBarPlugin` | Menu bar apps: shows and hides apps' menu bar icons by changing macOS 27's list in Control Center's preferences (learned from [ClearBar](https://github.com/limingming66/clear-bar); see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)) | `SwiftCastPluginKit`, `SQLiteData` |
+| `EmojiPlugin` | Emoji picker: a grid of emoji, recently used first, searched by name and keyword in English and the user's languages. Its data (`Sources/EmojiPlugin/Resources`) is generated from Unicode's emoji list and CLDR by `scripts/make-emoji-data.sh` at build time (not in git) | `SwiftCastPluginKit`, `SQLiteData` |
+| `SwiftCastCore` | Host logic without UI: the launcher view model, `PluginHost` (which plugins are on, their lifecycle), shortcut rules, search history, usage, ranking across plugins | `SwiftCastPluginKit`, `SQLiteData` |
 | `SwiftCast` | The AppKit app: panel (`PanelController`), hotkeys (`HotKeyController`), settings window, carrying out effects | all of the above |
 
 Plugins return rows and their actions as values; the app draws the rows and carries out the
@@ -94,9 +94,12 @@ plugin can't import the app or another plugin.
   `~/Library/Application Support/io.zunish.swiftcast/db/`, and the app keeps search history,
   usage, daily usage statistics (shown on the Statistics page in Settings) and small
   per-Mac state (`LocalState`) in `swiftcast.db`. A plugin opts in to per-row statistics
-  with `tracksItemStatistics`; every plugin's total is counted. There are no migrations:
-  each database's schema is applied on every open with `CREATE TABLE IF NOT EXISTS`, so
-  after changing a table, delete its `.db` file.
+  with `tracksItemStatistics`; every plugin's total is counted. The development app uses
+  a separate `io.zunish.swiftcast.dev` folder. SQLiteData opens each file in WAL mode.
+  The `baseline` migration creates missing tables and adopts existing ones in place.
+  For future schema changes, register a new migration for the affected store after
+  the baseline in `Database.swift`. Keep the baseline compatible with existing files.
+  Group related writes in one `database.write` closure and let errors propagate to roll back.
 
 Menu Bar Apps reads and writes `trackedApplications` in
 `~/Library/Group Containers/group.com.apple.controlcenter/Library/Preferences/group.com.apple.controlcenter`

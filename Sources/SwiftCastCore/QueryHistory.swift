@@ -1,4 +1,5 @@
 import Foundation
+import SQLiteData
 import SwiftCastPluginKit
 
 /// Searches the user acted on (opened an app, revealed one, copied a result), newest first.
@@ -7,17 +8,18 @@ import SwiftCastPluginKit
 public final class QueryHistory {
     public static let limit = 100
 
-    private let database: Database
+    private let database: SwiftCastPluginKit.Database
     public private(set) var entries: [String]
 
-    public init(database: Database) {
+    public init(database: SwiftCastPluginKit.Database) {
         self.database = database
         // `INSERT OR REPLACE` gives a re-recorded query a new, higher rowid, which breaks ties
         // between queries recorded within the clock's resolution.
-        entries = database.rows(
-            "SELECT query FROM query_history ORDER BY last_used DESC, rowid DESC LIMIT ?",
-            [.int(Int64(Self.limit))]
-        ).compactMap { $0["query"].text }
+        entries = database.read { db in
+            try #sql("""
+                SELECT query FROM query_history ORDER BY last_used DESC, rowid DESC LIMIT \(bind: Self.limit)
+                """, as: String.self).fetchAll(db)
+        } ?? []
     }
 
     /// Moves `query` to the front, dropping an earlier copy. Blank queries are ignored.
@@ -29,20 +31,21 @@ public final class QueryHistory {
         if entries.count > Self.limit {
             entries.removeLast(entries.count - Self.limit)
         }
-        database.transaction {
-            database.execute(
-                "INSERT OR REPLACE INTO query_history (query, last_used) VALUES (?, ?)",
-                [.text(query), .double(Date().timeIntervalSince1970)])
-            database.execute("""
+        database.write { db in
+            try #sql("""
+                INSERT OR REPLACE INTO query_history (query, last_used)
+                VALUES (\(bind: query), \(bind: Date().timeIntervalSince1970))
+                """).execute(db)
+            try #sql("""
                 DELETE FROM query_history WHERE rowid NOT IN
-                    (SELECT rowid FROM query_history ORDER BY last_used DESC, rowid DESC LIMIT ?)
-                """, [.int(Int64(Self.limit))])
+                    (SELECT rowid FROM query_history ORDER BY last_used DESC, rowid DESC LIMIT \(bind: Self.limit))
+                """).execute(db)
         }
     }
 
     public func clear() {
         entries = []
-        database.execute("DELETE FROM query_history")
+        database.write { db in try #sql("DELETE FROM query_history").execute(db) }
     }
 }
 
