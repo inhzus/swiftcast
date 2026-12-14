@@ -36,8 +36,7 @@ public final class SnippetPlugin: LauncherPlugin {
         FormField(id: Field.title, label: "Title", placeholder: "e.g. Home address", isRequired: true),
         FormField(id: Field.content, label: "Content", placeholder: "The text to paste", kind: .multiline,
                   isRequired: true),
-        FormField(id: Field.keyword, label: "Keyword",
-                  placeholder: "Type it in the search to find this snippet first, e.g. addr"),
+        FormField(id: Field.keyword, label: "Keyword", placeholder: "e.g. addr"),
     ]
 
     /// Schema of `snippets.db`. `COLLATE NOCASE` only folds ASCII; the store also checks

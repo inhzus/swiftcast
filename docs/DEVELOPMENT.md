@@ -80,7 +80,8 @@ plugin can't import the app or another plugin.
   `viewResults(for:in:)`); by default each falls back to the plugin's own view. Esc goes
   back to where the subview was opened from (the plugin's view or the search). A subview laid
   out as `.form([FormField])` shows fields instead of rows and hides the search field: Tab
-  and ⇧Tab move between fields, ⌘↩ submits, Esc discards. The app checks required fields,
+  and ⇧Tab move between fields, ↩ inserts a newline in multi-line fields and does nothing in
+  single-line fields, the Save button or ⌘↩ submits, and Esc discards. The app checks required fields,
   then calls `submitForm(viewID:values:)`; `.done(message:)` opens the plugin's view showing
   the message, `.invalid(fieldID:message:)` keeps the form open with the error under that
   field. View shortcuts (`defaultViewShortcut`) only ever open a plugin's own view.
