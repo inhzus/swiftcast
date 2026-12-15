@@ -154,6 +154,23 @@ struct FormViewTests {
         #expect(form.values["body"] == "你好")
     }
 
+    @Test("single-line field disables vibrancy and uses semantic placeholder color separate from text color")
+    func singleLinePlaceholderStyling() throws {
+        let form = FormView()
+        form.show(sampleFields)
+
+        let field = try #require(singleLineFields(in: form).first)
+        #expect(!field.allowsVibrancy)
+
+        let placeholder = try #require(field.placeholderAttributedString)
+        #expect(placeholder.string == "Greeting")
+        let placeholderColor = placeholder.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        #expect(placeholderColor == .placeholderTextColor)
+
+        #expect(field.textColor == .labelColor)
+        #expect(field.textColor != placeholderColor)
+    }
+
     private func singleLineFields(in form: FormView) -> [NSTextField] {
         guard let documentView = form.subviews.compactMap({ $0 as? NSScrollView }).first?.documentView else {
             return []
