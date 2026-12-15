@@ -504,6 +504,8 @@ private final class FormTextField: NSTextField {
         set {}
     }
 
+    override var allowsVibrancy: Bool { false }
+
     override var focusRingMaskBounds: NSRect { bounds }
 
     override func drawFocusRingMask() {
