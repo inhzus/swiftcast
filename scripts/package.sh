@@ -17,7 +17,11 @@ fi
 
 work=$(mktemp -d /private/tmp/swiftcast-release.XXXXXXXX)
 keychain="$work/signing.keychain-db"
+search_list=()
 cleanup() {
+    if (( ${#search_list[@]} )); then
+        security list-keychains -d user -s "${search_list[@]}" || true
+    fi
     security delete-keychain "$keychain" >/dev/null 2>&1 || true
     rm -rf "$work"
 }
@@ -53,6 +57,14 @@ password=$(uuidgen)
 } | security -i >/dev/null 2>&1
 unset MACOS_CERT_PASSWORD password
 rm -f "$work/cert.p12"
+
+# codesign --keychain only finds identities in keychains on the user search list.
+while IFS= read -r entry; do
+    entry="${entry#"${entry%%[![:space:]]*}"}"
+    entry="${entry#\"}"
+    search_list+=("${entry%\"}")
+done < <(security list-keychains -d user)
+security list-keychains -d user -s "$keychain" ${search_list[@]+"${search_list[@]}"}
 
 verify_leaf() {
     if [[ "$(shasum -a 256 "$1" | cut -d' ' -f1)" != "$fingerprint" ]]; then
