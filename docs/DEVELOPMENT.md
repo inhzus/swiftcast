@@ -166,8 +166,9 @@ supplies them from repository secrets only in the packaging step.
 | `NOTARY_KEY` | Raw contents of the App Store Connect team API key (.p8) |
 | `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | Key ID and issuer ID for that key |
 
-Keep the originals in 1Password under **SwiftCast Developer ID Application** and
-**SwiftCast Notarization**. Never commit credentials. Use binary file export when
+Keep the originals in 1Password under **Apple Developer ID Application** and
+**Apple General Notarization** (the `.p8` key and Key ID; `NOTARY_ISSUER_ID` is the shared
+App Store Connect team Issuer ID). Never commit credentials. Use binary file export when
 retrieving the .p12, then Base64 encode the file. Keep the .p8 in its original PEM format.
 
 To rehearse locally, install Apple's public Developer ID G2 intermediate from
