@@ -6,8 +6,7 @@
 # each rebuild; a fixed certificate keeps it. `scripts/bundle.sh` signs the dev build
 # (`SwiftCast Dev`, io.zunish.swiftcast.dev) with this certificate whenever it's present.
 #
-# The certificate is per machine and never leaves it: it is not the release certificate
-# (`make-signing-cert.sh`), and nothing it signs can pass for a release build.
+# This per-machine certificate stays local. Releases use Apple Developer ID.
 set -euo pipefail
 
 OPENSSL=/usr/bin/openssl # LibreSSL: writes a .p12 that `security import` reads

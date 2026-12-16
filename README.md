@@ -59,20 +59,13 @@ brew install --cask inhzus/tap/swiftcast
 [Releases](https://github.com/inhzus/swiftcast/releases/latest), unzip it, and move
 `SwiftCast.app` to `/Applications`.
 
-> [!NOTE]
-> Releases are not notarized yet, so on first launch macOS says it can't check the app for
-> malware. Clear the quarantine flag once:
->
-> ```sh
-> xattr -dr com.apple.quarantine /Applications/SwiftCast.app
-> ```
->
-> or open it, then choose **Open Anyway** in System Settings → Privacy & Security.
-> The Homebrew cask does this for you.
+Releases after v0.12.0 use Apple Developer ID signing and notarization. If you're
+upgrading from an earlier signing identity, macOS may ask you to grant Accessibility
+and other permissions again.
 
-Releases are signed with the same certificate every time, so permissions you grant (like
-Accessibility) carry over when you update. Builds before the first one signed this way were
-ad-hoc signed, so updating from one of those asks for the grant one last time.
+For v0.12.0 and older, macOS may warn that it cannot check SwiftCast for malware.
+If you trust the download, try opening it, then choose **Open Anyway** in
+System Settings → Privacy & Security.
 
 ## Usage
 
