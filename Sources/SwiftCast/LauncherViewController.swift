@@ -33,9 +33,16 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
 
     let model: LauncherViewModel
     let searchField = SearchField()
+    /// How the capsule and card draw; `.native` in the app (see `GlassSurface.Style`).
+    private let glassStyle: GlassSurface.Style
+    /// The event being handled, for keys told apart by their modifiers (⌃⌫, ⌘↩). The app's
+    /// `NSApp.currentEvent`; tests, whose synthetic events never set it, supply their own.
+    private let currentEvent: @MainActor () -> NSEvent?
+
+    // Views below are internal rather than private only so tests can inspect them.
 
     /// What the card shows; each state has its own height (see `height(for:)`).
-    private enum CardState: Equatable {
+    enum CardState: Equatable {
         case hidden
         case empty
         case results(rows: Int)
@@ -47,8 +54,8 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         /// A form subview (`ViewLayout.form`), sized to fit its content up to full height.
         case form
     }
-    private var cardState = CardState.hidden
-    private var cardHeight: CGFloat = 0
+    private(set) var cardState = CardState.hidden
+    private(set) var cardHeight: CGFloat = 0
     /// What the heading, notice and hints currently show; see `selectionChanged(animated:)`.
     private struct Footer: Equatable {
         var label: String
@@ -71,44 +78,51 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
     /// Bumped on every show, so a fade-out that finishes after a reopen doesn't hide the panel.
     private var presentation = 0
 
-    private let resultsList: ResultsListView
-    private let resultsGrid = ResultsGridView()
-    private let gridScrollView = NSScrollView()
+    let resultsList: ResultsListView
+    let resultsGrid = ResultsGridView()
+    let gridScrollView = NSScrollView()
     /// The selected cell's name, left of the key hints, in a grid view.
-    private let gridDetailLabel = NSTextField(labelWithString: "")
+    let gridDetailLabel = NSTextField(labelWithString: "")
     /// Left of the key hints: what a second ⌃⌫ will do, or the model's notice.
-    private let noticeLabel = NSTextField(labelWithString: "")
-    private let formView = FormView()
+    let noticeLabel = NSTextField(labelWithString: "")
+    let formView = FormView()
     private let formFooter = NSView()
     private let formFooterSeparator = NSBox()
     private let formLeftHints = KeyHintsView(hints: [("⇥", "Next")])
     private let formRightHints = KeyHintsView(hints: [("esc", "Back")])
-    private let formSaveButton = NSButton(title: "Save ⌘↩", target: nil, action: nil)
+    let formSaveButton = NSButton(title: "Save ⌘↩", target: nil, action: nil)
     /// The form's heading, in the capsule in place of the search field.
-    private let formTitleLabel = NSTextField(labelWithString: "")
+    let formTitleLabel = NSTextField(labelWithString: "")
     /// The capsule's leading icon: a magnifier for search, a pencil on a form.
-    private let capsuleIcon = NSImageView()
-    private static let searchIcon = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search")!
-    private static let formIcon = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: "Form")!
-    private var card = NSView()
+    let capsuleIcon = NSImageView()
+    static let searchIcon = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search")!
+    static let formIcon = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: "Form")!
+    private(set) var card = NSView()
     private var cardContent = NSView()
     private let cardBody = NSView()
-    private let scrollView = NSScrollView()
-    private let emptyLabel = NSTextField(labelWithString: "No results")
-    private let previewView = PreviewView()
+    let scrollView = NSScrollView()
+    let emptyLabel = NSTextField(labelWithString: "No results")
+    let previewView = PreviewView()
     /// The preview's selectable text, which the panel hands keys back from (see `LauncherPanel`).
     var previewTextView: NSView { previewView.textView }
     private let previewDivider = NSBox()
-    private let sectionLabel = NSTextField(labelWithString: "")
-    private let hintsView = KeyHintsView(hints: [])
-    private let clearButton = NSButton(
+    let sectionLabel = NSTextField(labelWithString: "")
+    let hintsView = KeyHintsView(hints: [])
+    let clearButton = NSButton(
         image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Clear search")!,
         target: nil,
         action: nil
     )
 
-    init(model: LauncherViewModel) {
+    /// `glass` and `currentEvent` are for tests; the app passes neither.
+    init(
+        model: LauncherViewModel,
+        glass: GlassSurface.Style = .native,
+        currentEvent: @escaping @MainActor () -> NSEvent? = { NSApp.currentEvent }
+    ) {
         self.model = model
+        glassStyle = glass
+        self.currentEvent = currentEvent
         resultsList = ResultsListView(capacity: model.itemLimit)
         super.init(nibName: nil, bundle: nil)
     }
@@ -142,20 +156,21 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         let root = NSView(frame: NSRect(origin: .zero, size: Self.windowSize))
         root.wantsLayer = true
 
-        let (container, surfaces) = GlassSurface.container()
+        let (container, surfaces) = GlassSurface.container(style: glassStyle)
         container.frame = root.bounds
         container.autoresizingMask = [.width, .height]
         root.addSubview(container)
 
         let (capsule, capsuleContent) = GlassSurface.make(
             cornerRadius: Self.capsuleHeight / 2,
-            content: DragHandleView()
+            content: DragHandleView(),
+            style: glassStyle
         )
         capsule.frame = Self.capsuleFrame
         surfaces.addSubview(capsule)
         setUpCapsule(capsuleContent)
 
-        let (card, cardContent) = GlassSurface.make(cornerRadius: 22)
+        let (card, cardContent) = GlassSurface.make(cornerRadius: 22, style: glassStyle)
         card.wantsLayer = true
         card.isHidden = true
         surfaces.addSubview(card)
@@ -676,7 +691,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
         // ⌃⌫ arrives as `deleteBackwardByDecomposingPreviousCharacter:`, so it's recognized by
         // its key: on a row with a destructive action it never edits the query or closes the
         // view. Elsewhere it edits the query as usual.
-        if Self.isControlDelete(NSApp.currentEvent), model.performDestructive() {
+        if Self.isControlDelete(currentEvent()), model.performDestructive() {
             return true
         }
         if isGrid, let delta = gridStep(for: selector) {
@@ -694,7 +709,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
             if model.openView != nil { model.closeView() } else { model.onDismiss() }
         case #selector(NSResponder.deleteBackward(_:)) where model.openView != nil && textView.string.isEmpty:
             model.closeView()
-        case NSSelectorFromString("noop:") where Self.isCommandReturn(NSApp.currentEvent):
+        case NSSelectorFromString("noop:") where Self.isCommandReturn(currentEvent()):
             model.performSecondary()
         default:
             return false
@@ -737,7 +752,7 @@ final class LauncherViewController: NSViewController, NSTextFieldDelegate {
 
 /// Keyboard hints drawn as key caps followed by their action, e.g. [↩] Open.
 /// Drawn in one pass, with no subviews.
-private final class KeyHintsView: NSView {
+final class KeyHintsView: NSView {
     private static let font = NSFont.systemFont(ofSize: 11, weight: .medium)
     private static let capHeight: CGFloat = 18
     private static let capPadding: CGFloat = 5
@@ -803,19 +818,22 @@ private final class KeyHintsView: NSView {
 /// The cache is limited by decoded bytes and emptied when the panel hides: Core Animation
 /// keeps its own same-size copy of each image it has shown for as long as the image lives, so
 /// 50 kept thumbnails held ~140 MB while the panel sat hidden.
-private final class PreviewView: NSView {
+final class PreviewView: NSView {
     private static let padding: CGFloat = 16
     private static let detailHeight: CGFloat = 16
-    private static let images: NSCache<NSURL, NSImage> = {
+    private let images: NSCache<NSURL, NSImage> = {
         let cache = NSCache<NSURL, NSImage>()
         cache.totalCostLimit = 16 << 20  // decoded bytes: roughly 8–12 thumbnails
         return cache
     }()
 
-    private let textScroll = NSTextView.scrollableTextView()
-    private let imageView = NSImageView()
-    private let detailLabel = NSTextField(labelWithString: "")
-    private var shown: ResultPreview?
+    // Internal rather than private only so tests can inspect them.
+    let textScroll = NSTextView.scrollableTextView()
+    let imageView = NSImageView()
+    let detailLabel = NSTextField(labelWithString: "")
+    private(set) var shown: ResultPreview?
+    /// The latest image decode, which tests await; the app never does.
+    private(set) var imageLoad: Task<Void, Never>?
 
     init() {
         super.init(frame: .zero)
@@ -864,27 +882,27 @@ private final class PreviewView: NSView {
     /// Drops cached images. The one shown stays in the image view, so a quick reopen still
     /// shows it at once.
     func purgeCache() {
-        Self.images.removeAllObjects()
+        images.removeAllObjects()
     }
 
     private func showImage(at url: URL) {
-        if let image = Self.images.object(forKey: url as NSURL) {
+        if let image = images.object(forKey: url as NSURL) {
             imageView.image = image
             return
         }
         imageView.image = nil
         let scale = window?.backingScaleFactor ?? 2
         let maxPixels = Int(max(bounds.width, bounds.height, 400) * scale)
-        Task { [weak self] in
+        imageLoad = Task { [weak self] in
             let thumbnail = await Task.detached(priority: .userInitiated) {
                 Self.thumbnail(of: url, maxPixels: maxPixels)
             }.value
-            guard let thumbnail else { return }
+            guard let self, let thumbnail else { return }
             let image = NSImage(cgImage: thumbnail, size: NSSize(
                 width: CGFloat(thumbnail.width) / scale, height: CGFloat(thumbnail.height) / scale))
-            Self.images.setObject(image, forKey: url as NSURL, cost: thumbnail.bytesPerRow * thumbnail.height)
+            images.setObject(image, forKey: url as NSURL, cost: thumbnail.bytesPerRow * thumbnail.height)
             // The selection may have moved on while it was decoding.
-            guard let self, shown == .image(url) else { return }
+            guard shown == .image(url) else { return }
             imageView.image = image
         }
     }

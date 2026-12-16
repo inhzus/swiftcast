@@ -10,6 +10,7 @@ let package = Package(
     platforms: [.macOS(.v26)],
     dependencies: [
         .package(url: "https://github.com/pointfreeco/sqlite-data", from: "1.13.0"),
+        .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.19.7"),
     ],
     targets: [
         .target(name: "SwiftCastPluginKit", dependencies: [sqliteData]),
@@ -25,7 +26,15 @@ let package = Package(
             "SwiftCastCore", "SwiftCastPluginKit", "AppsPlugin", "CalculatorPlugin", "ClipboardPlugin",
             "SnippetPlugin", "SystemSettingsPlugin", "MenuBarPlugin", "EmojiPlugin",
         ]),
-        .testTarget(name: "SwiftCastTests", dependencies: ["SwiftCast", "SwiftCastPluginKit"]),
+        .testTarget(
+            name: "SwiftCastTests",
+            dependencies: [
+                "SwiftCast", "SwiftCastCore", "SwiftCastPluginKit", sqliteData,
+                "CalculatorPlugin", "SnippetPlugin", "EmojiPlugin",
+                .product(name: "SnapshotTesting", package: "swift-snapshot-testing"),
+            ],
+            exclude: ["__Snapshots__"]
+        ),
         .testTarget(name: "SwiftCastCoreTests", dependencies: ["SwiftCastCore", "SwiftCastPluginKit", sqliteData]),
         .testTarget(name: "SwiftCastPluginKitTests", dependencies: ["SwiftCastPluginKit", sqliteData]),
         .testTarget(name: "AppsPluginTests", dependencies: ["AppsPlugin", "SwiftCastPluginKit", sqliteData]),

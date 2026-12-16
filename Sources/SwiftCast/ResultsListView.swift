@@ -39,8 +39,16 @@ final class ResultsListView: NSView {
 
     private var pool: [ResultRowView] = []
     private var items: [Row] = []
-    private let highlight = SelectionHighlight()
-    private var selectedIndex: Int?
+    let highlight = SelectionHighlight()
+    private(set) var selectedIndex: Int?
+
+    /// The row views on show, by item index; for tests.
+    var shownRows: [Int: ResultRowView] {
+        Dictionary(uniqueKeysWithValues: pool.filter { !$0.isHidden }.map { ($0.index, $0) })
+    }
+
+    /// Row views created so far: the pool grows only when a screenful needs more.
+    var poolSize: Int { pool.count }
     /// The items that have row views now.
     private var tiled: Range<Int> = 0..<0
 
@@ -222,7 +230,7 @@ final class ResultsListView: NSView {
 /// query) in bold, plus grey detail text, an optional grey subtitle line below the title and,
 /// at the trailing edge, a shortcut. Laid out with
 /// frames, which is cheaper than constraints for a view this simple.
-private final class ResultRowView: NSView {
+final class ResultRowView: NSView {
     private static let nameFont = NSFont.systemFont(ofSize: 14)
     private static let matchFont = NSFont.systemFont(ofSize: 14, weight: .bold)
 
@@ -235,7 +243,8 @@ private final class ResultRowView: NSView {
     private let detailLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let shortcutLabel = NSTextField(labelWithString: "")
-    private var row: ResultsListView.Row?
+    /// What the row shows; readable for tests.
+    private(set) var row: ResultsListView.Row?
 
     init() {
         super.init(frame: .zero)

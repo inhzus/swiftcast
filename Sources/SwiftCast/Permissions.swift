@@ -13,18 +13,25 @@ final class Permissions {
 
     private(set) var granted: Set<Permission> = []
     @ObservationIgnored private var observer: NSObjectProtocol?
+    /// Asks the system whether a permission is granted; tests pass their own.
+    @ObservationIgnored private let check: @MainActor (Permission) -> Bool
 
-    private init() {
+    /// `shared` checks the system and refreshes on activation; tests pass a fake `check` and
+    /// `refreshesOnActivation: false`, then call `refresh()` themselves.
+    init(check: @escaping @MainActor (Permission) -> Bool = Permissions.systemIsGranted,
+         refreshesOnActivation: Bool = true) {
+        self.check = check
         refresh()
+        guard refreshesOnActivation else { return }
         observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { _ in
-            MainActor.assumeIsolated { Permissions.shared.refresh() }
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
         }
     }
 
     func refresh() {
-        let now = Set(Permission.allCases.filter(Self.isGranted))
+        let now = Set(Permission.allCases.filter { check($0) })
         if now != granted { granted = now }
     }
 
@@ -75,7 +82,7 @@ final class Permissions {
         "~/Library/Safari/Bookmarks.plist",
     ]
 
-    private static func isGranted(_ permission: Permission) -> Bool {
+    static func systemIsGranted(_ permission: Permission) -> Bool {
         switch permission {
         case .accessibility:
             return AXIsProcessTrusted()

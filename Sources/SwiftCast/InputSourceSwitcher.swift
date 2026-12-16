@@ -13,8 +13,33 @@ final class InputSourceSwitcher {
         let title: String
     }
 
+    /// The keyboard input source calls this makes; tests substitute their own.
+    @MainActor
+    struct System {
+        /// The current keyboard source's ID, and a way to select that same source again.
+        var current: () -> (id: String, reselect: () -> Void)?
+        /// Switches to the source `id` through `context`.
+        var select: (_ id: String, _ context: NSTextInputContext) -> Void
+
+        static var live: System {
+            System(
+                current: {
+                    guard let source = InputSourceSwitcher.currentSource(),
+                          let id = InputSourceSwitcher.identifier(of: source) else { return nil }
+                    return (id, { TISSelectInputSource(source) })
+                },
+                select: { id, context in context.selectedKeyboardInputSource = id }
+            )
+        }
+    }
+
+    private let system: System
     /// What `end` goes back to, and the source `begin` switched to, if it did.
-    private var session: (previous: TISInputSource, previousID: String, switchedTo: String?)?
+    private var session: (reselectPrevious: () -> Void, previousID: String, switchedTo: String?)?
+
+    init(system: System = .live) {
+        self.system = system
+    }
 
     /// The enabled keyboard input sources the user can pick, by name.
     static func options() -> [Option] {
@@ -29,14 +54,13 @@ final class InputSourceSwitcher {
     /// already current) through `context`, the search field's own input context: a panel that
     /// doesn't activate its app can't change the source any other way.
     func begin(preferredID: String?, in context: NSTextInputContext?) {
-        guard session == nil, let current = Self.currentSource(),
-              let currentID = Self.identifier(of: current) else { return }
+        guard session == nil, let current = system.current() else { return }
         var switchedTo: String?
-        if let preferredID, preferredID != currentID, let context {
-            context.selectedKeyboardInputSource = preferredID
+        if let preferredID, preferredID != current.id, let context {
+            system.select(preferredID, context)
             switchedTo = preferredID
         }
-        session = (current, currentID, switchedTo)
+        session = (current.reselect, current.id, switchedTo)
     }
 
     /// Ends the session and returns the source the launcher closed with.
@@ -48,11 +72,11 @@ final class InputSourceSwitcher {
     func end(restoringUnlessChanged: Bool) -> String? {
         guard let session else { return nil }
         self.session = nil
-        guard let current = Self.currentSource(), let currentID = Self.identifier(of: current) else { return nil }
+        guard let currentID = system.current()?.id else { return nil }
         let restore = restoringUnlessChanged
             ? session.switchedTo == currentID
             : currentID != session.previousID
-        if restore { TISSelectInputSource(session.previous) }
+        if restore { session.reselectPrevious() }
         return currentID
     }
 

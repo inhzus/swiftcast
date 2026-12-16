@@ -25,8 +25,13 @@ final class ResultsGridView: NSView {
 
     private var pool: [GridCellView] = []
     private var items: [ResultItem] = []
-    private let highlight = SelectionHighlight()
-    private var selectedIndex: Int?
+    let highlight = SelectionHighlight()
+    private(set) var selectedIndex: Int?
+
+    /// The cell views on show, by item index; for tests.
+    var shownCells: [Int: GridCellView] {
+        Dictionary(uniqueKeysWithValues: pool.filter { !$0.isHidden }.map { ($0.index, $0) })
+    }
 
     init() {
         super.init(frame: .zero)
@@ -209,7 +214,7 @@ final class ResultsGridView: NSView {
 }
 
 /// One cell of the grid: its row's title, large and centered.
-private final class GridCellView: NSView {
+final class GridCellView: NSView {
     private static let font = NSFont.systemFont(ofSize: 30)
 
     var onClick: () -> Void = {}
@@ -217,7 +222,8 @@ private final class GridCellView: NSView {
     var index = 0
 
     private let label = NSTextField(labelWithString: "")
-    private var title: String?
+    /// What the cell shows; readable for tests.
+    private(set) var title: String?
 
     init() {
         super.init(frame: .zero)

@@ -5,7 +5,9 @@ import AppKit
 /// It's one fixed size and fully transparent: the search capsule and results card inside it
 /// change shape with Core Animation instead. Resizing a window costs one to two frames on
 /// screen; clicks on the transparent parts fall through to whatever is below.
-final class LauncherPanel: NSPanel {
+///
+/// Not `final` only so tests can subclass it with a panel that never goes on screen.
+class LauncherPanel: NSPanel {
     var onCancel: () -> Void = {}
     var onSettings: () -> Void = {}
 
@@ -111,17 +113,56 @@ final class LauncherPanel: NSPanel {
     var placement = LauncherPlacement.default
     var onPlacementChange: (LauncherPlacement) -> Void = { _ in }
 
+    /// A screen as placement sees it.
+    struct Display: Equatable {
+        var frame: NSRect
+        var visibleFrame: NSRect
+
+        init(frame: NSRect, visibleFrame: NSRect) {
+            self.frame = frame
+            self.visibleFrame = visibleFrame
+        }
+
+        @MainActor
+        init(_ screen: NSScreen) {
+            self.init(frame: screen.frame, visibleFrame: screen.visibleFrame)
+        }
+    }
+
+    /// The screens and pointer placement measures against; tests substitute their own.
+    @MainActor
+    struct Displays {
+        var all: () -> [Display]
+        /// Used when no screen holds the point placement looks for.
+        var main: () -> Display?
+        var mouseLocation: () -> NSPoint
+
+        static var live: Displays {
+            Displays(
+                all: { NSScreen.screens.map { Display($0) } },
+                main: { NSScreen.main.map { Display($0) } },
+                mouseLocation: { NSEvent.mouseLocation }
+            )
+        }
+    }
+
+    var displays = Displays.live
+    /// Felt when a drag snaps to the default placement.
+    var snapFeedback: () -> Void = {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
     /// How close, in points, a drag has to come to the default center or height to snap to it.
-    private static let snapDistance: CGFloat = 12
+    static let snapDistance: CGFloat = 12
     /// The origin when the current drag started; nil when not dragging.
     private var dragStart: NSPoint?
     private var snapped = (x: false, y: false)
 
     /// Places the panel at `placement` on the screen under the mouse.
     func positionOnActiveScreen() {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
-            ?? NSScreen.main else { return }
+        let mouse = displays.mouseLocation()
+        guard let screen = displays.all().first(where: { NSMouseInRect(mouse, $0.frame, false) })
+            ?? displays.main() else { return }
         setFrameOrigin(origin(for: placement, in: screen.visibleFrame))
     }
 
@@ -142,7 +183,7 @@ final class LauncherPanel: NSPanel {
         if snapX { origin.x = target.x }
         if snapY { origin.y = target.y }
         if (snapX && !snapped.x) || (snapY && !snapped.y) {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            snapFeedback()
         }
         snapped = (snapX, snapY)
         setFrameOrigin(clamped(origin, in: visible))
@@ -174,12 +215,13 @@ final class LauncherPanel: NSPanel {
     /// The screen the search capsule is on with the panel at `origin`. That's the one the
     /// placement is measured against: the transparent margins can reach onto another screen,
     /// which `screen` (the one with most of the window) may then be.
-    private func capsuleScreen(for origin: NSPoint) -> NSScreen? {
+    private func capsuleScreen(for origin: NSPoint) -> Display? {
         let capsuleCenter = NSPoint(
             x: origin.x + frame.width / 2,
             y: origin.y + frame.height - LauncherViewController.margin - LauncherViewController.capsuleHeight / 2
         )
-        return NSScreen.screens.first { NSPointInRect(capsuleCenter, $0.frame) } ?? screen ?? NSScreen.main
+        return displays.all().first { NSPointInRect(capsuleCenter, $0.frame) }
+            ?? screen.map { Display($0) } ?? displays.main()
     }
 
     /// The origin that puts the capsule at `placement` within `visible`.
