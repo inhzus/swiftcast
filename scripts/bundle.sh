@@ -6,7 +6,7 @@
 #                  app; release: build/SwiftCast.app, ID io.zunish.swiftcast
 #   VERSION        CFBundleShortVersionString (default: the one in Resources/Info.plist)
 #   SIGN_IDENTITY  codesign identity: a name like "Developer ID Application: …" or a SHA-1
-#                  hash, e.g. of the self-signed release certificate. Default: for dev, the
+#                  hash. SIGN_KEYCHAIN selects the temporary release keychain. For dev, the
 #                  "SwiftCast Development" certificate from scripts/make-dev-cert.sh if it's in
 #                  the keychain; otherwise ad-hoc
 set -euo pipefail
@@ -76,7 +76,11 @@ if [[ -n "${SIGN_IDENTITY:-}" ]]; then
     if [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]]; then
         TIMESTAMP=--timestamp
     fi
-    codesign --force --options runtime "$TIMESTAMP" --sign "$SIGN_IDENTITY" "$APP"
+    if [[ -n "${SIGN_KEYCHAIN:-}" ]]; then
+        codesign --force --options runtime --timestamp --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" "$APP"
+    else
+        codesign --force --options runtime "$TIMESTAMP" --sign "$SIGN_IDENTITY" "$APP"
+    fi
 else
     codesign --force --sign - "$APP"
 fi

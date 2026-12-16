@@ -14,14 +14,6 @@ cask "swiftcast" do
 
   app "SwiftCast.app"
 
-  # Builds are ad-hoc signed, not notarized, so Gatekeeper would block the first launch.
-  # Remove this once releases are notarized.
-  postflight_steps do
-    run "/usr/bin/xattr",
-        args:           ["-dr", "com.apple.quarantine", "{{appdir}}/SwiftCast.app"],
-        writable_paths: ["{{appdir}}/SwiftCast.app"]
-  end
-
   uninstall quit: "io.zunish.swiftcast"
 
   zap trash: [

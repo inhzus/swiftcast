@@ -148,36 +148,40 @@ Bump `CFBundleShortVersionString` in `Resources/Info.plist`, merge, then push a 
 git tag v1.2.3 && git push origin v1.2.3
 ```
 
-The [release workflow](../.github/workflows/release.yml) tests, builds an arm64 app, zips
-it, and publishes a GitHub release. These repository secrets are optional and each turns on
-a step:
+The [release workflow](../.github/workflows/release.yml) tests the app, signs the arm64
+bundle with Developer ID and the hardened runtime, and submits a ZIP to Apple. After
+acceptance it staples the ticket, repackages the app, then extracts the ZIP to check the
+signature, certificate fingerprint, ticket and Gatekeeper assessment. Only a verified ZIP
+can reach GitHub Releases and the Homebrew tap. The tap update needs `TAP_DEPLOY_KEY`.
 
-| Secret | Turns on |
+### Release credentials
+
+The packaging script requires all five environment variables below. GitHub Actions
+supplies them from repository secrets only in the packaging step.
+
+| Secret | Contents |
 | --- | --- |
-| `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD` | Signing with a Developer ID or the self-signed release certificate (base64 of the `.p12`, and its password) |
-| `NOTARY_KEY`, `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | Notarization with an App Store Connect API key (contents of the `.p8`) |
-| `TAP_DEPLOY_KEY` | Pushing the updated cask to [`inhzus/homebrew-tap`](https://github.com/inhzus/homebrew-tap) (the private half of a deploy key with write access there) |
+| `MACOS_CERT_P12` | Base64 of the Developer ID Application certificate and private key in PKCS#12 format |
+| `MACOS_CERT_PASSWORD` | Export password, using letters, digits or `_+=./-` |
+| `NOTARY_KEY` | Raw contents of the App Store Connect team API key (.p8) |
+| `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | Key ID and issuer ID for that key |
 
-### Signing
+Keep the originals in 1Password under **SwiftCast Developer ID Application** and
+**SwiftCast Notarization**. Never commit credentials. Use binary file export when
+retrieving the .p12, then Base64 encode the file. Keep the .p8 in its original PEM format.
 
-Releases are signed with a self-signed certificate. Ad-hoc signatures change with every
-build, so macOS would ask users to grant Accessibility again after each update. A fixed
-certificate gives every release the same designated requirement, and the grant carries over.
-`scripts/make-signing-cert.sh` creates the certificate once and prints the commands that
-upload it as the secrets above. The certificate is kept in 1Password as "SwiftCast release
-signing certificate".
+To rehearse locally, install Apple's public Developer ID G2 intermediate from
+`packaging/DeveloperIDG2CA.pem` in the login keychain if missing. Supply the five
+variables from a secret manager and run `VERSION=1.2.3-rehearsal scripts/package.sh`.
+This submits the build to Apple without publishing it. For an ordinary local build,
+use `scripts/bundle.sh` without release credentials.
 
-The next step is a Developer ID certificate with notarization: its designated requirement
-names the team rather than one certificate, so it survives renewals, and Gatekeeper stops
-warning. Moving to it costs every user one re-grant, so do it once.
+### Renewal
 
-Never commit the `.p12`. Anyone with its private key can sign a binary that macOS treats as
-SwiftCast and gives SwiftCast's permissions to. A new certificate makes every user re-grant
-once, so don't rotate it without a reason. Notarization still needs a Developer ID
-certificate.
-
-The cask template is [`packaging/homebrew/swiftcast.rb`](../packaging/homebrew/swiftcast.rb).
-Once releases are notarized, drop its `postflight_steps` block and the quarantine note in
-the README.
-
-Locally, `VERSION=1.2.3 scripts/package.sh` builds the same zip and prints its SHA-256.
+Before expiry, obtain a new Developer ID Application certificate for team
+`JMRTB5ZX53`. Export it with the private key, back it up, and update both
+`MACOS_CERT_*` secrets. Update the pinned leaf SHA-256 in `scripts/package.sh` using
+`openssl x509 -inform DER -in developerID_application.cer -noout -fingerprint -sha256`
+(lowercase without colons). Verify the issuing CA and refresh the public intermediate
+and its fingerprint if it changed. Rehearse before tagging. Users moving from the
+old self-signed builds may need to grant permissions again.
