@@ -17,6 +17,22 @@ jobs:
         with:
           fetch-depth: 0 # the build number is the commit count
 
+      - name: Swift version
+        id: swift
+        run: |
+          version="$(swift --version 2>&1)"
+          echo "$version"
+          echo "hash=$(printf '%s' "$version" | shasum -a 256 | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+      # Dependencies (sqlite-data and its tree) are the slow part; their checkouts keep their
+      # mtimes in the cache, so SwiftPM reuses their builds and only recompiles our targets.
+      - name: Restore SwiftPM build cache
+        uses: actions/cache/restore@v4  # reuse main's cache; tags don't write one
+        with:
+          path: .build
+          key: spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.hash }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.hash }}-
+
       - name: Set version
         run: echo "VERSION=${VERSION#v}" >> "$GITHUB_ENV"
 
