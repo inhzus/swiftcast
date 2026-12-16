@@ -33,7 +33,7 @@ final class RecorderButton: NSButton {
         didSet { if shortcut != oldValue { updateTitle() } }
     }
 
-    private var isRecording = false {
+    private(set) var isRecording = false {
         didSet {
             guard isRecording != oldValue else { return }
             hint = nil
@@ -42,7 +42,7 @@ final class RecorderButton: NSButton {
         }
     }
     /// Shown in place of the prompt after an unusable combination.
-    private var hint: String?
+    private(set) var hint: String?
     /// Observers that stop recording when the window loses key status or closes, which
     /// doesn't always take first responder status away from the button. Removed when the
     /// button leaves its window; SwiftUI takes it out of the window before freeing it, and
@@ -129,19 +129,24 @@ final class RecorderButton: NSButton {
 
     private func record(_ event: NSEvent) {
         let candidate = Shortcut(event: event)
-        if candidate.keyCode == 53, candidate.modifiers == 0 {  // Esc cancels
+        if candidate.keyCode == Self.escapeKeyCode, candidate.modifiers == 0 {  // Esc cancels
             isRecording = false
         } else if candidate.isValid {
             isRecording = false
             onRecord(candidate)
         } else {
-            hint = "Add ⌘, ⌥ or ⌃"
+            hint = Self.modifierHint
             updateTitle()
         }
     }
 
+    static let escapeKeyCode = 53
+    static let modifierHint = "Add ⌘, ⌥ or ⌃"
+    static let recordingPrompt = "Type shortcut…"
+    static let emptyTitle = "Record Shortcut"
+
     private func updateTitle() {
-        title = isRecording ? (hint ?? "Type shortcut…") : shortcut?.displayString ?? "Record Shortcut"
+        title = isRecording ? (hint ?? Self.recordingPrompt) : shortcut?.displayString ?? Self.emptyTitle
         invalidateIntrinsicContentSize()
     }
 }

@@ -13,19 +13,26 @@ final class HotKeyController {
         didSet { updateOpenMenuItem() }
     }
 
+    /// Registers a global hotkey that runs the action, returning what keeps it registered
+    /// (releasing it unregisters), or `nil` when the combination is taken.
+    typealias Register = @MainActor (Shortcut, @escaping () -> Void) -> AnyObject?
+
     private let settings: AppSettings
     private let host: PluginHost
     private let model: LauncherViewModel
-    private var hotKey: HotKey?
+    private let register: Register
+    private var hotKey: AnyObject?
     /// Hotkeys that open plugins' views, by plugin ID; only enabled plugins have one.
-    private var viewHotKeys: [String: HotKey] = [:]
+    private var viewHotKeys: [String: AnyObject] = [:]
     /// The Settings recorder is listening, so no hotkey is registered.
     private var isRecording = false
 
-    init(settings: AppSettings, host: PluginHost, model: LauncherViewModel) {
+    init(settings: AppSettings, host: PluginHost, model: LauncherViewModel,
+         register: @escaping Register = { HotKey(keyCode: $0.keyCode, modifiers: $0.modifiers, action: $1) }) {
         self.settings = settings
         self.host = host
         self.model = model
+        self.register = register
     }
 
     /// Registers the saved shortcuts.
@@ -147,8 +154,8 @@ final class HotKeyController {
         model.refresh()
     }
 
-    private func makeViewHotKey(_ shortcut: Shortcut, for plugin: any LauncherPlugin) -> HotKey? {
-        HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) { [weak self, weak plugin] in
+    private func makeViewHotKey(_ shortcut: Shortcut, for plugin: any LauncherPlugin) -> AnyObject? {
+        register(shortcut) { [weak self, weak plugin] in
             if let plugin { self?.onToggleView(plugin) }
         }
     }
@@ -157,7 +164,7 @@ final class HotKeyController {
     private func registerHotKey(_ shortcut: Shortcut) -> Bool {
         // Release the old hotkey first, in case it's the same combination.
         hotKey = nil
-        hotKey = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) { [weak self] in
+        hotKey = register(shortcut) { [weak self] in
             self?.onToggle()
         }
         updateOpenMenuItem(shortcut)

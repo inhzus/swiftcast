@@ -1,14 +1,40 @@
 import AppKit
 import SwiftUI
 
+/// How the Settings window reaches the app and the screen. `live` in the app; tests record the
+/// calls instead, so the window is never shown and the app never activated or hidden.
+@MainActor
+struct SettingsWindowPresenter {
+    var activateApp: @MainActor () -> Void
+    var showWindow: @MainActor (NSWindow) -> Void
+    var hideApp: @MainActor () -> Void
+
+    static var live: SettingsWindowPresenter {
+        SettingsWindowPresenter(
+            // The launcher panel takes keys without activating the app, so another app is
+            // still active when ⌘, arrives. The cooperative `activate()` asks that app to
+            // yield, which it doesn't, leaving Settings behind it; this older call takes
+            // activation outright.
+            activateApp: { NSApp.activate(ignoringOtherApps: true) },
+            showWindow: { $0.makeKeyAndOrderFront(nil) },
+            hideApp: { NSApp.hide(nil) }
+        )
+    }
+}
+
 /// Owns the Settings window, created on first use and kept for later.
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
-    private let makeView: () -> SettingsView
-    private var window: NSWindow?
-    private var view: SettingsView?
+    static let contentSize = NSSize(width: 720, height: 580)
+    static let sidebarWidth: CGFloat = 210
 
-    init(makeView: @escaping () -> SettingsView) {
+    private let makeView: () -> SettingsView
+    private let presenter: SettingsWindowPresenter
+    private(set) var window: NSWindow?
+    private(set) var view: SettingsView?
+
+    init(presenter: SettingsWindowPresenter = .live, makeView: @escaping () -> SettingsView) {
+        self.presenter = presenter
         self.makeView = makeView
     }
 
@@ -16,17 +42,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let window = window ?? makeWindow()
         self.window = window
         if !window.isVisible { view?.resetTransientState() }  // a fresh visit, not ⌘, again
-        // The launcher panel takes keys without activating the app, so another app is still
-        // active when ⌘, arrives. The cooperative `activate()` asks that app to yield, which it
-        // doesn't, leaving Settings behind it; this older call takes activation outright.
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        presenter.activateApp()
+        presenter.showWindow(window)
     }
 
     /// Hands focus back to the app the user came from, instead of leaving SwiftCast active
     /// with no windows.
     func windowWillClose(_ notification: Notification) {
-        NSApp.hide(nil)
+        presenter.hideApp()
     }
 
     private func makeWindow() -> NSWindow {
@@ -36,8 +59,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let split = NSSplitViewController()
         let sidebar = NSSplitViewItem(sidebarWithViewController: NSHostingController(rootView: Column { view.sidebar }))
         sidebar.canCollapse = false
-        sidebar.minimumThickness = 210
-        sidebar.maximumThickness = 210
+        sidebar.minimumThickness = Self.sidebarWidth
+        sidebar.maximumThickness = Self.sidebarWidth
         split.addSplitViewItem(sidebar)
         split.addSplitViewItem(NSSplitViewItem(viewController: NSHostingController(rootView: Column { view.detail })))
 
@@ -50,7 +73,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.delegate = self
         // Size before centering: hosting controllers size the window only after layout, and
         // a window that grows after `center()` grows upward into the menu bar.
-        window.setContentSize(NSSize(width: 720, height: 580))
+        window.setContentSize(Self.contentSize)
         window.center()
         trackTitle(of: view, in: window)
         return window
@@ -79,7 +102,7 @@ private struct Column<Content: View>: View {
 
 /// Closes on Esc, like a settings window should. The shortcut recorder gets Esc first while
 /// it's recording, so there Esc only cancels the recording.
-private final class SettingsWindow: NSWindow {
+final class SettingsWindow: NSWindow {
     override func cancelOperation(_ sender: Any?) {
         performClose(sender)
     }

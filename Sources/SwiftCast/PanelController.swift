@@ -9,25 +9,43 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// The user asked for Settings from the panel (⌘,).
     var onSettings: () -> Void = {}
 
+    /// What the controller needs from the system; tests substitute their own.
+    @MainActor
+    struct Environment {
+        var makePanel: (NSView) -> LauncherPanel = { LauncherPanel(content: $0) }
+        var inputSource: InputSourceSwitcher.System = .live
+        var now: () -> Date = { Date() }
+        /// Fades the launcher out and then calls the completion, unless it was shown again.
+        var fadeOut: (LauncherViewController, @escaping () -> Void) -> Void = { $0.animateOut(completion: $1) }
+        /// Runs work on a later pass of the main run loop.
+        var later: (@escaping @MainActor @Sendable () -> Void) -> Void = { work in
+            DispatchQueue.main.async { work() }
+        }
+    }
+
     private let settings: AppSettings
     private let state: LocalState
     private let host: PluginHost
     private let model: LauncherViewModel
-    private let launcher: LauncherViewController
-    private let panel: LauncherPanel
-    private let inputSource = InputSourceSwitcher()
+    let launcher: LauncherViewController
+    let panel: LauncherPanel
+    private let inputSource: InputSourceSwitcher
+    private let environment: Environment
     /// When the panel was last hidden; a reopen soon after brings back the last search.
     private var lastHidden: Date?
     /// The panel is fading out; it's still visible until that finishes.
-    private var isHiding = false
+    private(set) var isHiding = false
 
-    init(settings: AppSettings, state: LocalState, host: PluginHost, model: LauncherViewModel) {
+    init(settings: AppSettings, state: LocalState, host: PluginHost, model: LauncherViewModel,
+         environment: Environment = Environment()) {
         self.settings = settings
         self.state = state
         self.host = host
         self.model = model
+        self.environment = environment
+        inputSource = InputSourceSwitcher(system: environment.inputSource)
         launcher = LauncherViewController(model: model)
-        panel = LauncherPanel(content: launcher.view)
+        panel = environment.makePanel(launcher.view)
         panel.searchField = launcher.searchField
         panel.previewTextView = launcher.previewTextView
         super.init()
@@ -70,8 +88,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     func show(view: (any LauncherPlugin)? = nil) {
         // Reset and lay out before ordering front, so the first frame shown is already correct.
         let interval = settings.restoreInterval
+        let now = environment.now()
         let restoring = view == nil && interval > 0
-            && lastHidden.map { Date().timeIntervalSince($0) < interval } == true
+            && lastHidden.map { now.timeIntervalSince($0) < interval } == true
         launcher.prepareForShow(restoring: restoring)
         if let view { model.open(view) }
         PerfLog.measure("layout") { panel.contentView?.layoutSubtreeIfNeeded() }
@@ -89,7 +108,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             inputSource.begin(preferredID: preferredSource, in: launcher.searchField.currentEditor()?.inputContext)
         }
         launcher.animateIn()
-        DispatchQueue.main.async { [weak self] in
+        environment.later { [weak self] in
             for plugin in self?.host.enabledPlugins ?? [] { plugin.panelDidShow() }
         }
     }
@@ -99,7 +118,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     func hide() {
         guard panel.isVisible, !isHiding else { return }
         isHiding = true
-        lastHidden = Date()
+        lastHidden = environment.now()
         // Now rather than after the fade, so the user's app gets its source back at once.
         if settings.launcherInputSource == .lastUsed {
             if let used = inputSource.end(restoringUnlessChanged: false) {
@@ -108,7 +127,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         } else {
             inputSource.end(restoringUnlessChanged: true)
         }
-        launcher.animateOut { [weak self] in
+        environment.fadeOut(launcher) { [weak self] in
             self?.panel.orderOut(nil)
             self?.isHiding = false
             self?.launcher.panelDidHide()
@@ -126,7 +145,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.display()
         CATransaction.flush()
-        DispatchQueue.main.async { [weak self] in
+        environment.later { [weak self] in
             guard let self, !panel.isKeyWindow else { return }
             panel.orderOut(nil)
             panel.alphaValue = 1

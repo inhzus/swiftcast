@@ -34,8 +34,12 @@ jobs:
 
       - name: Generate emoji data
         run: scripts/make-emoji-data.sh
+      # One run: behavior, layout and rendering tests. CI=true makes SnapshotCheck verify
+      # render size and content only; references (macOS 27) are never compared or written.
       - name: Test
         run: scripts/test.sh
+        env:
+          CI: "true"
       - name: Bundle
         run: scripts/bundle.sh
         env:
