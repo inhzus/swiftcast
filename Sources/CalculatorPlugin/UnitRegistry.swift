@@ -5,16 +5,16 @@ struct UnitDef: Sendable {
     let symbol: String
     /// Spelled out when a word was ambiguous: "B = bytes".
     let name: String
-    /// Base units in one of this unit.
-    let factor: Double
+    /// Base units in one of this unit, exactly: 0.0254 for inches, 5/9 for °F.
+    let factor: Rational
     /// For affine units like °C: base = amount × factor + offset.
-    let offset: Double
+    let offset: Rational
     /// Spellings matched ignoring case.
     let aliases: [String]
     /// Spellings matched only as typed, for cases where case carries meaning ("Mb", "M", "m").
     let exactAliases: [String]
 
-    init(_ symbol: String, _ name: String, _ factor: Double, offset: Double = 0,
+    init(_ symbol: String, _ name: String, _ factor: Rational, offset: Rational = 0,
          aliases: [String] = [], exact: [String] = []) {
         self.symbol = symbol
         self.name = name
@@ -44,10 +44,10 @@ struct UnitCategory: Sendable {
     }
 
     /// `value` in the largest ladder unit that keeps the amount at least 1.
-    func readable(_ value: Double) -> (amount: Double, unit: UnitDef)? {
+    func readable(_ value: Number) -> (amount: Number, unit: UnitDef)? {
         let steps = ladder.compactMap(unit)
         guard var best = steps.first else { return nil }
-        for step in steps.dropFirst() where abs(value) >= step.factor {
+        for step in steps.dropFirst() where value.magnitudeIsAtLeast(step.factor) {
             best = step
         }
         return (value / best.factor, best)

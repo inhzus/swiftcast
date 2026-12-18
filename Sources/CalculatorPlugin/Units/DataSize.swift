@@ -1,5 +1,3 @@
-import Foundation
-
 extension UnitCategory {
     /// Bytes and bits. Prefixes are powers of 1024, so KB and KiB are the same size. Byte
     /// units ignore case ("mb" is megabytes); bits are "bit(s)", "Mbit", or an uppercase
@@ -11,7 +9,7 @@ extension UnitCategory {
         ]
         let prefixes = [("K", "kilo"), ("M", "mega"), ("G", "giga"), ("T", "tera"), ("P", "peta")]
         for (power, (prefix, name)) in prefixes.enumerated() {
-            let scale = pow(1024, Double(power + 1))
+            let scale = Rational(1024).power(power + 1)!
             let lower = prefix.lowercased()
             units += [
                 UnitDef(prefix + "B", name + "bytes", scale, aliases: [lower + "b"]),

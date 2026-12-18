@@ -1,5 +1,6 @@
 enum Token: Equatable {
-    case number(Double)
+    /// Exactly as typed: "0.1" is 1/10.
+    case number(Rational)
     /// A run of letters, as typed: a unit, a function, or a constant. The lexer doesn't
     /// know which; units are looked up later, so case is kept ("Mb" isn't "MB").
     case word(String)
@@ -32,7 +33,7 @@ enum Lexer {
             } else if c.isASCII && (c.isNumber || (c == "." && i + 1 < chars.count && chars[i + 1].isNumber)) {
                 var j = i
                 while j < chars.count, chars[j].isASCII, chars[j].isNumber || chars[j] == "." { j += 1 }
-                guard let number = Double(String(chars[i..<j])) else { return nil }
+                guard let number = Rational(decimal: String(chars[i..<j])) else { return nil }
                 tokens.append(.number(number))
                 i = j
             } else if startsWord(c) {

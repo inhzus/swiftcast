@@ -4,7 +4,8 @@ import Foundation
 struct Calculation: Hashable, Sendable {
     /// The query as typed, trimmed.
     let expression: String
-    /// The value in its kind's base unit (bytes, metres, seconds…), or the plain number.
+    /// The value in its kind's base unit (bytes, metres, seconds…), or the plain number,
+    /// as the nearest `Double`; `display` and `copyText` come from the exact value.
     let value: Double
     /// Formatted for display, with grouping separators (e.g. "1,536 MB").
     let display: String
@@ -43,8 +44,8 @@ enum Calculator {
 
         if resolution.units.values.contains(where: { !$0.category.allowsArithmetic }) {
             return convertAffine(body, to: targetTokens, units: resolution.units, allowsNoTarget: explicit && !asPercent).map { amount, unit in
-                let (display, copyText) = Format.both { Format.quantity(amount, unit: unit.symbol, grouping: $0) }
-                return Calculation(expression: expression, value: amount, display: display, copyText: copyText, note: note)
+                let (display, copyText) = Format.both { Format.quantity(.exact(amount), unit: unit.symbol, grouping: $0) }
+                return Calculation(expression: expression, value: amount.double, display: display, copyText: copyText, note: note)
             }
         }
 
@@ -58,20 +59,18 @@ enum Calculator {
         guard let result = parser.parse(), parser.isAtEnd,
               explicit || asPercent || parser.operations > 0 || target != nil,
               result.value.isFinite else { return nil }
-        // Turn -0 into 0 so it doesn't show as "-0". Float noise is snapped where it arises
-        // (see `Parser`), not here: values are in base units, so 1 nm² is a real 1e-18.
-        let value = result.value == 0 ? 0 : result.value
+        let value = result.value
         if asPercent {
-            let percent = value * 100
+            let percent = value * Number.exact(100)
             guard result.dimension.isNone, percent.isFinite else { return nil }
             let (display, copyText) = Format.both { Format.number(percent, grouping: $0) + "%" }
-            return Calculation(expression: expression, value: value, display: display, copyText: copyText, note: note)
+            return Calculation(expression: expression, value: value.double, display: display, copyText: copyText, note: note)
         }
         guard let (display, copyText) = Format.result(value, result.dimension, target: target,
                                                       usedUnits: parser.usedUnits, registry: registry) else {
             return nil
         }
-        return Calculation(expression: expression, value: value, display: display, copyText: copyText, note: note)
+        return Calculation(expression: expression, value: value.double, display: display, copyText: copyText, note: note)
     }
 
     /// Strips a trailing "as %" (or "in %", "to %") from "0.35 as %", returning whether it did.
@@ -122,18 +121,19 @@ enum Calculator {
     /// same category. With `allowsNoTarget` ("=30 °C"), a missing target shows the amount
     /// as typed. Anything else involving these units isn't supported.
     private static func convertAffine(_ body: [Token], to target: [Token]?, units: [String: Candidate],
-                                      allowsNoTarget: Bool) -> (Double, UnitDef)? {
+                                      allowsNoTarget: Bool) -> (Rational, UnitDef)? {
         var body = body[...]
-        let sign: Double = body.first == .minus ? -1 : 1
-        if sign < 0 { body = body.dropFirst() }
-        guard body.count == 2, case .number(let amount) = body.first,
+        let negative = body.first == .minus
+        if negative { body = body.dropFirst() }
+        guard body.count == 2, case .number(let typed) = body.first,
               let fromWord = body.last?.word, let from = units[fromWord] else { return nil }
+        let amount = negative ? -typed : typed
         guard let target else {
-            return allowsNoTarget ? (sign * amount, from.unit) : nil
+            return allowsNoTarget ? (amount, from.unit) : nil
         }
         guard target.count == 1, let toWord = target[0].word, let to = units[toWord],
               from.category.id == to.category.id else { return nil }
-        let base = sign * amount * from.unit.factor + from.unit.offset
+        let base = amount * from.unit.factor + from.unit.offset
         return ((base - to.unit.offset) / to.unit.factor, to.unit)
     }
 }

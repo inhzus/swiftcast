@@ -80,10 +80,38 @@ struct CalculatorTests {
         #expect(display("1/10^16") == "1e-16")
         #expect(display("0.1 + 0.2 - 0.3") == "0")
         #expect(display("1000000000001 - 1000000000000") == "1")
-        let subnormal = display("10^(-323)/2") ?? ""
-        #expect(subnormal.hasPrefix("4.94") && subnormal.hasSuffix("e-324"), "\(subnormal)")
+        #expect(display("10^(-323)/2") == "5e-324")
         #expect(display("cos(pi/2)") == "0")
         #expect(display("0 * -1") == "0")
+    }
+
+    /// Arithmetic on typed numbers is exact, so there's no float noise to hide.
+    @Test func exactArithmetic() {
+        #expect(display("2000000000000001 - 2000000000000000") == "1")
+        #expect(display("10^(-323) + 10^(-323)") == "2e-323")
+        #expect(display("0.1 * 3") == "0.3")
+        #expect(display("1.1 * 1.1") == "1.21")
+        #expect(display("10^400") == "1e400")
+        #expect(display("-10^400 / 3") == "-3.333333333e399")
+        #expect(display("2^-1074 / 2") == "2.470328229e-324")
+        #expect(display("(1/3) * 3") == "1")
+        #expect(display("9^9^9") == nil)
+        #expect(display("0^-1") == nil)
+    }
+
+    /// Functions and π give approximate values; only those are rounded to 0, and only within
+    /// their own rounding error.
+    @Test func approximateValues() {
+        #expect(display("sin(10^(-16)) * 10^16") == "1")
+        #expect(display("sin(10^(-16))") == "1e-16")
+        #expect(display("sqrt(2)^2 - 2") == "0")
+        #expect(display("tan(pi)") == "0")
+        #expect(display("sin(0)") == "0")
+        #expect(display("cos(0)") == "1")
+        #expect(display("sqrt(9/4)") == "1.5")
+        #expect(display("log(0.001)") == "-3")
+        #expect(display("round(2.5) + round(-2.5)") == "0")
+        #expect(display("sqrt(-1)") == nil)
     }
 
     @Test func asPercent() {
@@ -96,7 +124,7 @@ struct CalculatorTests {
         #expect(display("12345 as %") == "1,234,500%")
         #expect(Calculator.evaluate("12345 as %")?.copyText == "1234500%")
         #expect(display("10^300 as %") == "1e302%")
-        #expect(display("10^307 as %") == nil)
+        #expect(display("10^307 as %") == "1e309%")
         for input in ["as %", "in %", "1 GB as %", "30 C as %", "0.35 as"] {
             #expect(Calculator.evaluate(input) == nil, "\(input)")
         }
