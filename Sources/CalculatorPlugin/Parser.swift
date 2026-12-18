@@ -69,8 +69,11 @@ struct Parser {
         }
         index += 1
         var expression = UnitExpression(candidate)
-        if current == .power, index + 1 < tokens.count, case .number(let n) = tokens[index + 1],
-           n.isInteger, let power = Int(exactly: n.numerator), power <= 100, let factor = expression.factor.power(power) {
+        if current == .power, index + 1 < tokens.count, case .number(let n) = tokens[index + 1], n.isInteger {
+            // A power too large to keep the factor exact fails the query, rather than being
+            // read as a power of the whole quantity.
+            guard let power = Int(exactly: n.numerator),
+                  case .exact(let factor)? = Number.exact(expression.factor).raised(to: .exact(n)) else { return nil }
             index += 2
             expression.symbol += power == 2 ? "²" : power == 3 ? "³" : "^\(power)"
             expression.factor = factor
@@ -189,8 +192,15 @@ struct Parser {
 
     /// abs and round keep the argument's kind; the rest need a plain number.
     private mutating func call(_ name: String) -> Quantity? {
+        let unitsBefore = usedUnits.count
         guard take(.open), let argument = sum()?.quantity, take(.close) else { return nil }
         operations += 1
+        // Round in the unit as written: round(1.5 ft) is 2 ft, not 0.4572 m rounded to 0.
+        if name == "round", !argument.dimension.isNone,
+           let unit = usedUnits[unitsBefore...].first(where: { $0.dimension == argument.dimension }) {
+            guard let rounded = Number.function(name, argument.value / unit.factor) else { return nil }
+            return Quantity(value: rounded * Number.exact(unit.factor), dimension: argument.dimension)
+        }
         let keepsKind = name == "abs" || name == "round"
         guard keepsKind || argument.dimension.isNone,
               let value = Number.function(name, argument.value) else { return nil }

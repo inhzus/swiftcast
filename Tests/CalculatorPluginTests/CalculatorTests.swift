@@ -114,6 +114,30 @@ struct CalculatorTests {
         #expect(display("sqrt(-1)") == nil)
     }
 
+    @Test func scientificNotationInput() {
+        #expect(display("1e-10%") == "1e-12")
+        #expect(display("2e3 + 1") == "2,001")
+        #expect(display("1.5E-3 * 2") == "0.003")
+        #expect(display("1e+2 * 3") == "300")
+        // Scientific results can be typed back in and give the same thing.
+        for input in ["2^60", "10^(-323)/2", "-10^400 / 3", "1/3 * 10^-12"] {
+            let shown = display(input)
+            #expect(shown != nil && display("=" + shown!) == shown, "\(input)")
+        }
+        #expect(display("10^-12 as %") == "1e-10%")
+        #expect(display("1e-10% as %") == "1e-10%")
+        #expect(display("1e10") == nil)
+    }
+
+    @Test func unitPowersAndRounding() {
+        #expect(display("2 m^101 / 1 m^101") == "2")
+        #expect(display("=1 nm^100") == "1 nm^100")
+        #expect(display("round(1.5 ft)") == "2 ft")
+        #expect(display("round(1.5 GB)") == "2 GB")
+        #expect(display("round(2.4 ft) in in") == "24 in")
+        #expect(display("round(1.5 ft + 1 in)") == "2 ft")
+    }
+
     @Test func asPercent() {
         #expect(display("0.35 as %") == "35%")
         #expect(display("1/8 in %") == "12.5%")

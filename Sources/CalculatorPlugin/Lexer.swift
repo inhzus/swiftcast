@@ -33,6 +33,16 @@ enum Lexer {
             } else if c.isASCII && (c.isNumber || (c == "." && i + 1 < chars.count && chars[i + 1].isNumber)) {
                 var j = i
                 while j < chars.count, chars[j].isASCII, chars[j].isNumber || chars[j] == "." { j += 1 }
+                // Scientific notation, as results show it: "1e-10", "2.5E3". The "e" counts only
+                // when digits follow, so "2e" is still 2 and the constant e.
+                if j < chars.count, chars[j] == "e" || chars[j] == "E" {
+                    var k = j + 1
+                    if k < chars.count, chars[k] == "+" || chars[k] == "-" { k += 1 }
+                    if k < chars.count, chars[k].isASCII, chars[k].isNumber {
+                        while k < chars.count, chars[k].isASCII, chars[k].isNumber { k += 1 }
+                        j = k
+                    }
+                }
                 guard let number = Rational(decimal: String(chars[i..<j])) else { return nil }
                 tokens.append(.number(number))
                 i = j
