@@ -99,7 +99,11 @@ struct Parser {
                 left.quantity.value *= 1 + sign * right.quantity.value
             } else {
                 guard left.quantity.dimension == right.quantity.dimension else { return nil }
-                left.quantity.value += sign * right.quantity.value
+                let sum = left.quantity.value + sign * right.quantity.value
+                // Snap cancellation noise like 0.1 + 0.2 - 0.3 = 5.6e-17 to 0, relative to
+                // the operands, so a genuinely tiny value like 1 nm² (1e-18 m²) survives.
+                let scale = max(abs(left.quantity.value), abs(right.quantity.value))
+                left.quantity.value = abs(sum) < scale * 1e-12 ? 0 : sum
             }
             left.isPercent = false
         }
@@ -206,6 +210,10 @@ struct Parser {
         case "log": result = log10(x)
         case "ln": result = log(x)
         default: return nil
+        }
+        // Trig of a multiple of π is off by float noise: sin(pi) = 1.2e-16 is really 0.
+        if ["sin", "cos", "tan"].contains(name), abs(result) < 1e-15 {
+            return Quantity(value: 0, dimension: .none)
         }
         return Quantity(value: result, dimension: .none)
     }

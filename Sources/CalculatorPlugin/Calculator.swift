@@ -42,7 +42,7 @@ enum Calculator {
         let note = resolution.readings.isEmpty ? nil : resolution.readings.joined(separator: ", ")
 
         if resolution.units.values.contains(where: { !$0.category.allowsArithmetic }) {
-            return convertAffine(body, to: targetTokens, units: resolution.units).map { amount, unit in
+            return convertAffine(body, to: targetTokens, units: resolution.units, allowsNoTarget: explicit && !asPercent).map { amount, unit in
                 let (display, copyText) = Format.both { Format.quantity(amount, unit: unit.symbol, grouping: $0) }
                 return Calculation(expression: expression, value: amount, display: display, copyText: copyText, note: note)
             }
@@ -58,11 +58,13 @@ enum Calculator {
         guard let result = parser.parse(), parser.isAtEnd,
               explicit || asPercent || parser.operations > 0 || target != nil,
               result.value.isFinite else { return nil }
-        // Snap float noise like sin(pi) = 1.2e-16 to 0, which also avoids "-0".
-        let value = abs(result.value) < 1e-15 ? 0 : result.value
+        // Turn -0 into 0 so it doesn't show as "-0". Float noise is snapped where it arises
+        // (see `Parser`), not here: values are in base units, so 1 nm² is a real 1e-18.
+        let value = result.value == 0 ? 0 : result.value
         if asPercent {
-            guard result.dimension.isNone else { return nil }
-            let (display, copyText) = Format.both { Format.number(value * 100, grouping: $0) + "%" }
+            let percent = value * 100
+            guard result.dimension.isNone, percent.isFinite else { return nil }
+            let (display, copyText) = Format.both { Format.number(percent, grouping: $0) + "%" }
             return Calculation(expression: expression, value: value, display: display, copyText: copyText, note: note)
         }
         guard let (display, copyText) = Format.result(value, result.dimension, target: target,
@@ -117,15 +119,19 @@ enum Calculator {
     }
 
     /// "30 C in F": an optionally negative number, one affine unit, and a target of the
-    /// same category. Anything else involving these units isn't supported.
-    private static func convertAffine(_ body: [Token], to target: [Token]?,
-                                      units: [String: Candidate]) -> (Double, UnitDef)? {
+    /// same category. With `allowsNoTarget` ("=30 °C"), a missing target shows the amount
+    /// as typed. Anything else involving these units isn't supported.
+    private static func convertAffine(_ body: [Token], to target: [Token]?, units: [String: Candidate],
+                                      allowsNoTarget: Bool) -> (Double, UnitDef)? {
         var body = body[...]
         let sign: Double = body.first == .minus ? -1 : 1
         if sign < 0 { body = body.dropFirst() }
         guard body.count == 2, case .number(let amount) = body.first,
-              let fromWord = body.last?.word, let from = units[fromWord],
-              let target, target.count == 1, let toWord = target[0].word, let to = units[toWord],
+              let fromWord = body.last?.word, let from = units[fromWord] else { return nil }
+        guard let target else {
+            return allowsNoTarget ? (sign * amount, from.unit) : nil
+        }
+        guard target.count == 1, let toWord = target[0].word, let to = units[toWord],
               from.category.id == to.category.id else { return nil }
         let base = sign * amount * from.unit.factor + from.unit.offset
         return ((base - to.unit.offset) / to.unit.factor, to.unit)

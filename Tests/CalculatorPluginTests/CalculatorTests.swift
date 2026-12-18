@@ -65,9 +65,22 @@ struct CalculatorTests {
         #expect(display("=5 ft") == "5 ft")
         #expect(display("=pi") == "3.14159265359")
         #expect(Calculator.evaluate("=1+1")?.expression == "1+1")
+        #expect(display("=30 °C") == "30 °C")
+        #expect(display("=-40 F") == "-40 °F")
+        #expect(display("30 C") == nil)
+        #expect(display("=30 °C as %") == nil)
         for input in ["=", "= ", "=abc", "==1"] {
             #expect(Calculator.evaluate(input) == nil, "\(input)")
         }
+    }
+
+    @Test func smallValues() {
+        #expect(display("=1 nm^2") == "1 nm²")
+        #expect(display("1 nm^2 + 0 nm^2") == "1 nm²")
+        #expect(display("1/10^16") == "1e-16")
+        #expect(display("0.1 + 0.2 - 0.3") == "0")
+        #expect(display("cos(pi/2)") == "0")
+        #expect(display("0 * -1") == "0")
     }
 
     @Test func asPercent() {
@@ -79,6 +92,8 @@ struct CalculatorTests {
         #expect(display("=0.35 as %") == "35%")
         #expect(display("12345 as %") == "1,234,500%")
         #expect(Calculator.evaluate("12345 as %")?.copyText == "1234500%")
+        #expect(display("10^300 as %") == "1e302%")
+        #expect(display("10^307 as %") == nil)
         for input in ["as %", "in %", "1 GB as %", "30 C as %", "0.35 as"] {
             #expect(Calculator.evaluate(input) == nil, "\(input)")
         }
