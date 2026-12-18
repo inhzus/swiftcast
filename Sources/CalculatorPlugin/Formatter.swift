@@ -40,12 +40,13 @@ enum Format {
         guard magnitude >= 1e15 || (magnitude > 0 && magnitude < 1e-9) else {
             return decimal(value, significantDigits: 12, grouping: grouping)
         }
-        var exponent = Int(floor(log10(magnitude)))
-        var mantissa = decimal(value / pow(10, Double(exponent)), significantDigits: 10, grouping: false)
-        if mantissa.hasPrefix("10") || mantissa.hasPrefix("-10") {  // 9.9999999999 rounded up
-            exponent += 1
-            mantissa = decimal(value / pow(10, Double(exponent)), significantDigits: 10, grouping: false)
-        }
+        // C's %e handles rounding up (9.9999999999 → 1e+n) and subnormals, where dividing by
+        // pow(10, exponent) would underflow to 0. "1.500000000e+20" becomes "1.5e20".
+        let parts = String(format: "%.9e", value).split(separator: "e")
+        guard parts.count == 2, let exponent = Int(parts[1]) else { return String(value) }
+        var mantissa = parts[0]
+        while mantissa.hasSuffix("0") { mantissa.removeLast() }
+        if mantissa.hasSuffix(".") { mantissa.removeLast() }
         return "\(mantissa)e\(exponent)"
     }
 

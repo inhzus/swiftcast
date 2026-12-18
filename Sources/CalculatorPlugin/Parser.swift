@@ -100,10 +100,11 @@ struct Parser {
             } else {
                 guard left.quantity.dimension == right.quantity.dimension else { return nil }
                 let sum = left.quantity.value + sign * right.quantity.value
-                // Snap cancellation noise like 0.1 + 0.2 - 0.3 = 5.6e-17 to 0, relative to
-                // the operands, so a genuinely tiny value like 1 nm² (1e-18 m²) survives.
+                // Snap cancellation noise like 0.1 + 0.2 - 0.3 = 5.6e-17 to 0. Only a few ulps
+                // of the operands is rounding error: 1e12 + 1 - 1e12 is a real 1, and a tiny
+                // value like 1 nm² (1e-18 m²) survives.
                 let scale = max(abs(left.quantity.value), abs(right.quantity.value))
-                left.quantity.value = abs(sum) < scale * 1e-12 ? 0 : sum
+                left.quantity.value = abs(sum) <= 4 * scale.ulp ? 0 : sum
             }
             left.isPercent = false
         }

@@ -79,6 +79,9 @@ struct CalculatorTests {
         #expect(display("1 nm^2 + 0 nm^2") == "1 nm²")
         #expect(display("1/10^16") == "1e-16")
         #expect(display("0.1 + 0.2 - 0.3") == "0")
+        #expect(display("1000000000001 - 1000000000000") == "1")
+        let subnormal = display("10^(-323)/2") ?? ""
+        #expect(subnormal.hasPrefix("4.94") && subnormal.hasSuffix("e-324"), "\(subnormal)")
         #expect(display("cos(pi/2)") == "0")
         #expect(display("0 * -1") == "0")
     }
