@@ -27,7 +27,7 @@ struct UnitExpression {
 struct Parser {
     /// Words with a fixed meaning here, which units must not reuse.
     static let reservedWords: Set<String> = [
-        "pi", "π", "e", "abs", "round", "sqrt", "sin", "cos", "tan", "log", "ln", "to", "x",
+        "pi", "π", "e", "abs", "round", "sqrt", "sin", "cos", "tan", "log", "ln", "to", "as", "x",
     ]
 
     let tokens: [Token]
@@ -50,7 +50,7 @@ struct Parser {
     }
 
     /// A unit, optionally raised to an integer power, then optionally "/" another:
-    /// "km", "m^2", "MB/s". Also used on its own for the target of "in"/"to".
+    /// "km", "m^2", "MB/s". Also used on its own for the target of "in"/"to"/"as".
     mutating func unitExpression() -> UnitExpression? {
         guard var expression = poweredUnit() else { return nil }
         while current == .divide, index + 1 < tokens.count, let word = tokens[index + 1].word, units[word] != nil {

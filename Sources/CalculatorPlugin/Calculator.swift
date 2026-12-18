@@ -18,7 +18,8 @@ struct Calculation: Hashable, Sendable {
 ///
 /// Returns `nil` for anything that isn't clearly math, so app searches like "1password" or
 /// "2048" are never hijacked: the whole query must parse, and it must contain an operator,
-/// a percentage, a function call, or an `in`/`to` unit conversion.
+/// a percentage, a function call, or an `in`/`to`/`as` conversion. A leading `=` marks the
+/// query as math explicitly, so then a bare number or quantity ("=2048") is enough.
 ///
 /// The pipeline is lex → split off the target → resolve unit words → parse → format. Only
 /// the unit tables in `Units/` know about particular units.
@@ -28,9 +29,14 @@ enum Calculator {
     }
 
     static func evaluate(_ input: String, registry: UnitRegistry) -> Calculation? {
-        let expression = input.trimmingCharacters(in: .whitespaces)
-        guard let tokens = Lexer.tokenize(expression) else { return nil }
-        let (body, targetTokens) = splitConversion(tokens)
+        var expression = input.trimmingCharacters(in: .whitespaces)
+        let explicit = expression.hasPrefix("=")
+        if explicit {
+            expression = expression.dropFirst().trimmingCharacters(in: .whitespaces)
+        }
+        guard !expression.isEmpty, var tokens = Lexer.tokenize(expression) else { return nil }
+        let asPercent = splitPercentTarget(&tokens)
+        let (body, targetTokens): ([Token], [Token]?) = asPercent ? (tokens, nil) : splitConversion(tokens)
         let words = (body + (targetTokens ?? [])).compactMap(\.word)
         let resolution = UnitResolver.resolve(words, in: registry)
         let note = resolution.readings.isEmpty ? nil : resolution.readings.joined(separator: ", ")
@@ -50,10 +56,15 @@ enum Calculator {
         }
         var parser = Parser(tokens: body, units: resolution.units)
         guard let result = parser.parse(), parser.isAtEnd,
-              parser.operations > 0 || target != nil,
+              explicit || asPercent || parser.operations > 0 || target != nil,
               result.value.isFinite else { return nil }
         // Snap float noise like sin(pi) = 1.2e-16 to 0, which also avoids "-0".
         let value = abs(result.value) < 1e-15 ? 0 : result.value
+        if asPercent {
+            guard result.dimension.isNone else { return nil }
+            let (display, copyText) = Format.both { Format.number(value * 100, grouping: $0) + "%" }
+            return Calculation(expression: expression, value: value, display: display, copyText: copyText, note: note)
+        }
         guard let (display, copyText) = Format.result(value, result.dimension, target: target,
                                                       usedUnits: parser.usedUnits, registry: registry) else {
             return nil
@@ -61,12 +72,23 @@ enum Calculator {
         return Calculation(expression: expression, value: value, display: display, copyText: copyText, note: note)
     }
 
-    /// Splits "1.5 GB in MB" into the body and the target ("MB"), at the last `in`/`to`
+    /// Strips a trailing "as %" (or "in %", "to %") from "0.35 as %", returning whether it did.
+    private static func splitPercentTarget(_ tokens: inout [Token]) -> Bool {
+        guard tokens.count > 2, tokens.last == .percent,
+              let keyword = tokens[tokens.count - 2].word?.lowercased(),
+              conversionKeywords.contains(keyword) else { return false }
+        tokens.removeLast(2)
+        return true
+    }
+
+    private static let conversionKeywords: Set<String> = ["in", "to", "as"]
+
+    /// Splits "1.5 GB in MB" into the body and the target ("MB"), at the last `in`/`to`/`as`
     /// followed by something shaped like a unit: words, `/`, and `^` with a number. So
     /// "5 in in cm" is inches to centimetres, and a trailing "in" is just inches.
     private static func splitConversion(_ tokens: [Token]) -> ([Token], [Token]?) {
         for k in stride(from: tokens.count - 2, through: 1, by: -1) {
-            guard let keyword = tokens[k].word?.lowercased(), keyword == "in" || keyword == "to" else { continue }
+            guard let keyword = tokens[k].word?.lowercased(), conversionKeywords.contains(keyword) else { continue }
             let rest = Array(tokens[(k + 1)...])
             if isUnitShaped(rest) {
                 return (Array(tokens[..<k]), rest)

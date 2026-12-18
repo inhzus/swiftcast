@@ -58,6 +58,32 @@ struct CalculatorTests {
         }
     }
 
+    @Test func equalsPrefix() {
+        #expect(display("=1+1") == "2")
+        #expect(display("= 2 * 3") == "6")
+        #expect(display("=2048") == "2,048")
+        #expect(display("=5 ft") == "5 ft")
+        #expect(display("=pi") == "3.14159265359")
+        #expect(Calculator.evaluate("=1+1")?.expression == "1+1")
+        for input in ["=", "= ", "=abc", "==1"] {
+            #expect(Calculator.evaluate(input) == nil, "\(input)")
+        }
+    }
+
+    @Test func asPercent() {
+        #expect(display("0.35 as %") == "35%")
+        #expect(display("1/8 in %") == "12.5%")
+        #expect(display("2 to %") == "200%")
+        #expect(display("50% as %") == "50%")
+        #expect(display("1/3 as %") == "33.3333333333%")
+        #expect(display("=0.35 as %") == "35%")
+        #expect(display("12345 as %") == "1,234,500%")
+        #expect(Calculator.evaluate("12345 as %")?.copyText == "1234500%")
+        for input in ["as %", "in %", "1 GB as %", "30 C as %", "0.35 as"] {
+            #expect(Calculator.evaluate(input) == nil, "\(input)")
+        }
+    }
+
     @Test func dataSizes() {
         #expect(display("10000 * 10MB") == "97.66 GB")
         #expect(display("1gb + 512mb") == "1.5 GB")
@@ -68,6 +94,7 @@ struct CalculatorTests {
         #expect(display("100 Mb in MB") == "12.5 MB")
         #expect(display("1 GB to Mb") == "8,192 Mb")
         #expect(display("1.5 GB in MB") == "1,536 MB")
+        #expect(display("1.5 GB as MB") == "1,536 MB")
         #expect(display("1 KB in GB") == "0.000000954 GB")
         #expect(Calculator.evaluate("10000 * 10MB")?.copyText == "97.66 GB")
         #expect(Calculator.evaluate("1.5 GB in MB")?.copyText == "1536 MB")
