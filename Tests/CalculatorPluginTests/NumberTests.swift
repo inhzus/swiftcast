@@ -63,7 +63,7 @@ struct NumberTests {
             Issue.record("expected an approximate value")
             return
         }
-        #expect(error < -200)
+        #expect(error < -150)
         #expect((value - Rational(decimal: "3.14159265358979323846")!).absolute < Rational(1, BigInt(10).power(20)))
         // sin(pi) in Double is 1.2e-16, but π's Double is off by about that much, so it's 0.
         #expect(Number.function("sin", .pi)?.isIndistinguishableFromZero == true)
@@ -74,5 +74,44 @@ struct NumberTests {
             return
         }
         #expect(zero == 0)
+    }
+
+    /// Agrees with `expected` to `digits` significant digits, and is known that well.
+    private func agrees(_ n: Number?, _ expected: Rational, digits: Int = 30) -> Bool {
+        guard let n, n.isDefined, let value = n.rational else { return false }
+        let tolerance = expected.absolute * Rational(1, BigInt(10).power(digits))
+        return (value - expected).absolute <= tolerance && (n.reliableDigits ?? .max) >= digits
+    }
+
+    /// Identities across magnitudes far outside Double's range and precision: nothing may be
+    /// undefined or lose digits at either end.
+    @Test func functionsHoldAcrossMagnitudes() {
+        let precision = 1024
+        for text in ["1e-400", "1e-16", "0.75", "1", "3", "1e16", "1e400"] {
+            let x = Rational(decimal: text)!
+            func f(_ name: String, _ v: Number) -> Number { Number.function(name, v, precision: precision) ?? .undefined }
+            // √(2x)² = 2x
+            #expect(agrees(f("sqrt", .exact(2 * x)) * f("sqrt", .exact(2 * x)), 2 * x), "sqrt \(text)")
+            // e^(ln x) = x
+            #expect(agrees(Number.e(precision: precision).raised(to: f("ln", .exact(x)), precision: precision), x),
+                    "exp ln \(text)")
+            // ln 3x = ln 3 + ln x
+            let sum = f("ln", .exact(3)) + f("ln", .exact(x))
+            #expect(agrees(f("ln", .exact(3 * x)) - sum + .exact(1), 1), "ln \(text)")
+            // x^(1/2) = √x
+            guard let half = Number.exact(x).raised(to: .exact(Rational(1, 2)), precision: precision),
+                  let root = f("sqrt", .exact(x)).rational else {
+                Issue.record("x^0.5 \(text)")
+                continue
+            }
+            #expect(agrees(half, root), "x^0.5 \(text)")
+            // sin²x + cos²x = 1
+            let s = f("sin", .exact(x)), c = f("cos", .exact(x))
+            #expect(agrees(s * s + c * c, 1), "sin² + cos² \(text)")
+        }
+        // Tiny arguments keep their relative precision: sin x ≈ x, ln(1 + x) ≈ x.
+        let tiny = Rational(1, BigInt(10).power(400))
+        #expect(agrees(Number.function("sin", .exact(tiny), precision: precision), tiny))
+        #expect(agrees(Number.function("ln", .exact(1 + tiny), precision: precision), tiny))
     }
 }

@@ -55,8 +55,17 @@ enum Calculator {
             guard let unit = parser.unitExpression(), parser.isAtEnd else { return nil }
             target = unit
         }
-        var parser = Parser(tokens: body, units: resolution.units, registry: registry)
-        guard let result = parser.parse(), parser.isAtEnd,
+        // Evaluate at the lowest precision first, and again with more bits only while the
+        // result isn't precise enough to show (or is undefined, which may just mean "might be
+        // 0" at this precision).
+        var parser = Parser(tokens: body, units: resolution.units, registry: registry,
+                            precision: Number.precisionLevels[0])
+        var parsed = parser.parse()
+        for precision in Number.precisionLevels.dropFirst() where !(parsed?.value.isPreciseEnough ?? true) {
+            parser = Parser(tokens: body, units: resolution.units, registry: registry, precision: precision)
+            parsed = parser.parse()
+        }
+        guard let result = parsed, parser.isAtEnd,
               explicit || asPercent || parser.operations > 0 || target != nil,
               result.value.isDefined else { return nil }
         let value = result.value

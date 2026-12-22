@@ -34,16 +34,20 @@ struct Parser {
     let units: [String: Candidate]
     /// For `round`, which rounds in the unit its argument would be shown in.
     let registry: UnitRegistry
+    /// Bits for π, e, and functions (see `Number.precisionLevels`).
+    let precision: Int
     var index = 0
     /// Binary operators, percentages, and function calls seen; zero means "not math".
     private(set) var operations = 0
     /// Units written after numbers, in order, for picking how to show the result.
     private(set) var usedUnits: [UnitExpression] = []
 
-    init(tokens: [Token], units: [String: Candidate], registry: UnitRegistry) {
+    init(tokens: [Token], units: [String: Candidate], registry: UnitRegistry,
+         precision: Int = Number.defaultPrecision) {
         self.tokens = tokens
         self.units = units
         self.registry = registry
+        self.precision = precision
     }
 
     var isAtEnd: Bool { index == tokens.count }
@@ -62,6 +66,7 @@ struct Parser {
             expression.symbol += "/" + denominator.symbol
             expression.factor = expression.factor / denominator.factor
             expression.dimension = expression.dimension / denominator.dimension
+            guard expression.dimension.isWithinLimits else { return nil }
         }
         return expression
     }
@@ -81,6 +86,7 @@ struct Parser {
             expression.symbol += power == 2 ? "²" : power == 3 ? "³" : "^\(power)"
             expression.factor = factor
             expression.dimension = expression.dimension.raised(to: power)
+            guard expression.dimension.isWithinLimits else { return nil }
         }
         return expression
     }
@@ -126,6 +132,7 @@ struct Parser {
                 left.quantity.value = quotient
                 left.quantity.dimension = left.quantity.dimension / right.quantity.dimension
             }
+            guard left.quantity.dimension.isWithinLimits else { return nil }
             left.isPercent = false
         }
         return left
@@ -151,8 +158,11 @@ struct Parser {
         if !base.quantity.dimension.isNone {
             guard let whole = exponent.quantity.value.integer else { return nil }
             dimension = base.quantity.dimension.raised(to: whole)
+            guard dimension.isWithinLimits else { return nil }
         }
-        guard let value = base.quantity.value.raised(to: exponent.quantity.value) else { return nil }
+        guard let value = base.quantity.value.raised(to: exponent.quantity.value, precision: precision) else {
+            return nil
+        }
         operations += 1
         return (Quantity(value: value, dimension: dimension), false)
     }
@@ -184,8 +194,8 @@ struct Parser {
             return inner
         case .word(let word):
             switch word.lowercased() {
-            case "pi", "π": return Quantity(value: Number.pi, dimension: .none)
-            case "e": return Quantity(value: Number.e, dimension: .none)
+            case "pi", "π": return Quantity(value: Number.pi(precision: precision), dimension: .none)
+            case "e": return Quantity(value: Number.e(precision: precision), dimension: .none)
             case let name: return call(name)
             }
         default:
@@ -208,7 +218,7 @@ struct Parser {
         }
         let keepsKind = name == "abs" || name == "round"
         guard keepsKind || argument.dimension.isNone,
-              let value = Number.function(name, argument.value) else { return nil }
+              let value = Number.function(name, argument.value, precision: precision) else { return nil }
         return Quantity(value: value, dimension: keepsKind ? argument.dimension : .none)
     }
 }

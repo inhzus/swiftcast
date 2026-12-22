@@ -112,7 +112,7 @@ struct CalculatorTests {
         #expect(display("log(0.001)") == "-3")
         #expect(display("round(2.5) + round(-2.5)") == "0")
         #expect(display("sqrt(-1)") == nil)
-        // π and e carry ~300 digits and every approximate value its error bound, so nothing is
+        // π, e and functions carry their error bound, so nothing is
         // lost to Double rounding, and 0 is shown only when the bound covers it.
         #expect(display("1e16 + pi - 1e16") == "3.14159265359")
         #expect(display("1e16 + sin(1) - 1e16") == "0.841470984808")
@@ -134,6 +134,20 @@ struct CalculatorTests {
         #expect(display("ln(1e400)") == "921.034037198")
         #expect(display("ln(1e-400)") == "-921.034037198")
         #expect(display("log(2e400)") == "400.301029996")
+        // Functions are computed in big-integer fixed point, never in Double, so neither
+        // range nor 53 bits limit them.
+        #expect(display("1e400^0.5") == "1e200")
+        #expect(display("1e-400^0.5") == "1e-200")
+        #expect(display("(1e400)^(1/3)") == "2.15443469e133")
+        #expect(display("2^-0.5") == "0.707106781187")
+        #expect(display("e^0.5") == "1.6487212707")
+        #expect(display("ln(1+1e-16)*1e16") == "1")
+        #expect(display("ln(1+1e-300)*1e300") == "1")
+        #expect(display("sin(1e-400)*1e400") == "1")
+        #expect(display("cos(1e-400)") == "1")
+        #expect(display("sin(1e300)") == "-0.98575042516")
+        // Cancellation is caught by evaluating again with more bits.
+        #expect(display("e^(1e-30) - 1") == "1e-30")
         // Undefined rather than a huge or wrong number.
         for input in ["1/sin(pi)", "tan(pi/2)", "1/(pi - pi)", "ln(-pi)", "(-8)^(1/3)", "log(0)"] {
             #expect(display(input) == nil, "\(input)")
@@ -167,6 +181,9 @@ struct CalculatorTests {
     @Test func unitPowersAndRounding() {
         #expect(display("2 m^101 / 1 m^101") == "2")
         #expect(display("=1 nm^100") == "1 nm^100")
+        // Unit exponents that would overflow are rejected instead of crashing.
+        #expect(display("=((1 m^1000000)^1000000)^1000000") == nil)
+        #expect(display("=(((1 m^1048576)^1048576)^1048576)^1048576") == nil)
         #expect(display("round(1.5 ft)") == "2 ft")
         #expect(display("round(1.5 GB)") == "2 GB")
         #expect(display("round(2.4 ft) in in") == "24 in")
