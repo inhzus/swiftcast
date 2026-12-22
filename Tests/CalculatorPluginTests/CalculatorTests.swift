@@ -112,7 +112,7 @@ struct CalculatorTests {
         #expect(display("log(0.001)") == "-3")
         #expect(display("round(2.5) + round(-2.5)") == "0")
         #expect(display("sqrt(-1)") == nil)
-        // π and e carry ~80 digits and every approximate value its error bound, so nothing is
+        // π and e carry ~300 digits and every approximate value its error bound, so nothing is
         // lost to Double rounding, and 0 is shown only when the bound covers it.
         #expect(display("1e16 + pi - 1e16") == "3.14159265359")
         #expect(display("1e16 + sin(1) - 1e16") == "0.841470984808")
@@ -124,6 +124,16 @@ struct CalculatorTests {
         #expect(display("pi^100") == "5.187848314e49")
         #expect(display("1.5^100000") == "1.336304922e17609")
         #expect(display("10^(1/3)") == "2.15443469003")
+        // Angles are reduced by π/2 exactly, so large ones keep their precision.
+        #expect(display("cos(1e16*pi)") == "1")
+        #expect(display("sin(1e16*pi + pi/6)") == "0.5")
+        #expect(display("sin(1e22)") == "-0.852200849767")
+        // Roots and logs scale by powers of two first, so they work past Double's range.
+        #expect(display("sqrt(2e-400)") == "1.414213562e-200")
+        #expect(display("sqrt(2e400)") == "1.414213562e200")
+        #expect(display("ln(1e400)") == "921.034037198")
+        #expect(display("ln(1e-400)") == "-921.034037198")
+        #expect(display("log(2e400)") == "400.301029996")
         // Undefined rather than a huge or wrong number.
         for input in ["1/sin(pi)", "tan(pi/2)", "1/(pi - pi)", "ln(-pi)", "(-8)^(1/3)", "log(0)"] {
             #expect(display(input) == nil, "\(input)")
@@ -150,6 +160,8 @@ struct CalculatorTests {
         #expect(display("=1e30000") == nil)
         #expect(display("1e19000 * 1e19000") == nil)
         #expect(display("1e10") == nil)
+        #expect(display("=1.5e-9223372036854775808") == nil)
+        #expect(display("=1e9223372036854775807") == nil)
     }
 
     @Test func unitPowersAndRounding() {

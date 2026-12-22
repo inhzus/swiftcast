@@ -21,7 +21,11 @@ struct Rational: Hashable, Sendable {
         var mantissa = Substring(text)
         var exponent = 0
         if let e = mantissa.firstIndex(where: { $0 == "e" || $0 == "E" }) {
-            guard let power = Int(mantissa[mantissa.index(after: e)...]) else { return nil }
+            // Anything past ±1,000,000 is far beyond the cap below; checking first keeps the
+            // arithmetic from overflowing on an exponent like -9223372036854775808.
+            guard let power = Int(mantissa[mantissa.index(after: e)...]), power.magnitude <= 1_000_000 else {
+                return nil
+            }
             exponent = power
             mantissa = mantissa[..<e]
         }
@@ -202,12 +206,59 @@ enum Number: Sendable {
     /// typed back in.
     static let maxExactBits = 65_536
 
-    static let pi = Number.approx(
-        Rational(decimal: "3.14159265358979323846264338327950288419716939937510582097494459230781640628620899")!,
-        error: -260)
-    static let e = Number.approx(
-        Rational(decimal: "2.71828182845904523536028747135266249775724709369995957496696762772407663035354759")!,
-        error: -260)
+    /// π, e, ln 2 and ln 10 to within 2^-1024 (about 308 digits).
+    static let pi = Number.approx(computedPi(bits: 1024), error: -1024)
+    static let e = Number.approx(computedE(bits: 1024), error: -1024)
+    private static let ln2 = Number.approx(computedLn2(bits: 1024), error: -1024)
+    private static let ln10 = Number.approx(computedLn10(bits: 1024), error: -1024)
+
+    /// arctan(1/n) (or artanh(1/n) when not `alternating`) × 2^`bits`, from its series, with
+    /// truncation off by at most twice the number of terms.
+    private static func inverseSeries(_ n: Int, bits: Int, alternating: Bool) -> BigInt {
+        let nSquared = BigInt(n * n)
+        var power = (BigInt(1) << bits) / BigInt(n)
+        var sum = BigInt(0), k = 0
+        while !power.isZero {
+            let term = power / BigInt(2 * k + 1)
+            sum += alternating && k % 2 == 1 ? -term : term
+            power /= nSquared
+            k += 1
+        }
+        return sum
+    }
+
+    /// Machin's formula, π = 16 arctan(1/5) − 4 arctan(1/239), to within 2^-`bits`; 32 guard
+    /// bits cover the truncation of up to millions of terms.
+    static func computedPi(bits: Int) -> Rational {
+        let g = bits + 32
+        let sum = 16 * inverseSeries(5, bits: g, alternating: true) - 4 * inverseSeries(239, bits: g, alternating: true)
+        return Rational(sum, BigInt(1) << g)
+    }
+
+    /// e = Σ 1/k!, to within 2^-`bits`.
+    private static func computedE(bits: Int) -> Rational {
+        let g = bits + 32
+        var term = BigInt(1) << g, sum = term, k = 1
+        while !term.isZero {
+            term /= BigInt(k)
+            sum += term
+            k += 1
+        }
+        return Rational(sum, BigInt(1) << g)
+    }
+
+    /// ln 2 = 2 artanh(1/3), to within 2^-`bits`.
+    private static func computedLn2(bits: Int) -> Rational {
+        let g = bits + 32
+        return Rational(2 * inverseSeries(3, bits: g, alternating: false), BigInt(1) << g)
+    }
+
+    /// ln 10 = 3 ln 2 + ln(5/4) = 6 artanh(1/3) + 2 artanh(1/9), to within 2^-`bits`.
+    private static func computedLn10(bits: Int) -> Rational {
+        let g = bits + 32
+        let sum = 6 * inverseSeries(3, bits: g, alternating: false) + 2 * inverseSeries(9, bits: g, alternating: false)
+        return Rational(sum, BigInt(1) << g)
+    }
 
     /// The value, and the error exponent (`nil` when exact); `nil` when undefined.
     private var parts: (value: Rational, error: Int?)? {
@@ -393,39 +444,77 @@ enum Number: Sendable {
             return .exact(v.rounded())
         case "sqrt":
             if error == nil, let root = v.exactSquareRoot { return .exact(root) }
-            guard case let (xd, inErr)? = inputError(v, error) else { return .undefined }
-            if !excludesZero(v, inErr) {
+            if !excludesZero(v, error) {
                 // Might be 0, or noise either side of it. sqrt is steep there, so the error
                 // is about the square root of the uncertainty.
+                guard case let (xd, inErr)? = inputError(v, error) else { return .undefined }
                 let top = [v.log2Ceiling, inErr].compactMap { $0 }.max() ?? 0
                 return approximate(Rational(exactly: sqrt(max(xd, 0))), error: (top + 2) / 2 + 2)
             }
-            guard v > 0 else { return .undefined }
-            let r = sqrt(xd)
-            return fromDouble(r, inputError: inErr, derivative: 1 / r)
+            guard v > 0, let low = v.log2Floor else { return .undefined }
+            // √x = 2^h · √(x / 4^h), with x / 4^h near 1 so it fits a Double however large or
+            // small x is: sqrt(2e-400) and sqrt(2e400) both work.
+            let h = Int((Double(low) / 2).rounded(.down))
+            let scaled = h == 0 ? x : x * .exact(.powerOfTwo(-2 * h))
+            guard case let (sv, se)? = scaled.parts, case let (sd, inErr)? = inputError(sv, se) else {
+                return .undefined
+            }
+            let r = sqrt(sd)
+            let root = fromDouble(r, inputError: inErr, derivative: 1 / r)
+            return h == 0 ? root : root * .exact(.powerOfTwo(h))
         case "log", "ln":
             if error == nil {
                 if name == "log", let k = v.powerOfTen { return .exact(Rational(BigInt(k))) }
                 if v == 1 { return .exact(0) }
             }
-            guard case let (xd, inErr)? = inputError(v, error), v > 0, excludesZero(v, inErr) else {
+            guard v > 0, excludesZero(v, error), let m = v.log2Floor else { return .undefined }
+            // ln x = ln(x / 2^m) + m ln 2, with x / 2^m in [1, 4) so it fits a Double.
+            let scaled = m == 0 ? x : x * .exact(.powerOfTwo(-m))
+            guard case let (sv, se)? = scaled.parts, case let (sd, inErr)? = inputError(sv, se) else {
                 return .undefined
             }
-            let r = name == "log" ? log10(xd) : log(xd)
-            return fromDouble(r, inputError: inErr, derivative: 2 / xd / (name == "log" ? log(10.0) : 1))
+            var result = fromDouble(log(sd), inputError: inErr, derivative: 2 / sd)
+            if m != 0 { result = result + .exact(Rational(BigInt(m))) * ln2 }
+            return name == "log" ? result.divided(by: ln10) ?? .undefined : result
         default:  // sin, cos, tan
             if error == nil, v.isZero { return .exact(name == "cos" ? 1 : 0) }
-            guard case let (xd, inErr)? = inputError(v, error) else { return .undefined }
-            if name == "tan" {
-                let c = cos(xd)
-                // Too close to a pole to say anything.
-                if let inErr, Double(sign: .plus, exponent: inErr, significand: 4) > abs(c) {
-                    return .undefined
-                }
-                return fromDouble(tan(xd), inputError: inErr, derivative: 4 / (c * c))
+            // Reduce to r = x − kπ/2 exactly (with π to spare), so large arguments keep
+            // their precision: cos(1e16 pi) is 1, not whatever cos of its Double is.
+            guard case let (quadrant, reduced)? = reducedAngle(x, v),
+                  case let (rv, re)? = reduced.parts, case let (rd, inErr)? = inputError(rv, re) else {
+                return .undefined
             }
-            return fromDouble(name == "sin" ? sin(xd) : cos(xd), inputError: inErr, derivative: 1)
+            // An angle known only to within an eighth of a radian says nothing useful.
+            if let inErr, inErr > -4 { return .undefined }
+            let s = fromDouble(sin(rd), inputError: inErr, derivative: 1)
+            let c = fromDouble(cos(rd), inputError: inErr, derivative: 1)
+            let (sine, cosine): (Number, Number) = switch quadrant {
+            case 0: (s, c)
+            case 1: (c, -s)
+            case 2: (-s, -c)
+            default: (-c, s)
+            }
+            switch name {
+            case "sin": return sine
+            case "cos": return cosine
+            default: return sine.divided(by: cosine) ?? .undefined  // undefined at a pole
+            }
         }
+    }
+
+    /// x = kπ/2 + r with k the nearest whole number: (k mod 4, r). π is used with enough
+    /// bits that kπ/2 stays precise, even for x near the cap.
+    private static func reducedAngle(_ x: Number, _ v: Rational) -> (Int, Number)? {
+        let neededBits = (v.log2Ceiling ?? 0) + 128
+        let piValue = neededBits <= 1024 ? pi : .approx(computedPi(bits: neededBits), error: -neededBits)
+        let halfPi = piValue * .exact(Rational(1, 2))
+        guard let halfPiValue = halfPi.rational else { return nil }
+        let k = (v / halfPiValue).rounded()
+        if k.isZero { return (0, x) }
+        let reduced = x - .exact(k) * halfPi
+        guard reduced.isDefined else { return nil }
+        let quadrant = Int((k.numerator % 4 + 4) % 4)
+        return (quadrant, reduced)
     }
 
     /// `x` as a `Double`, and the exponent bounding how far that is from the true value:
