@@ -32,15 +32,18 @@ struct Parser {
 
     let tokens: [Token]
     let units: [String: Candidate]
+    /// For `round`, which rounds in the unit its argument would be shown in.
+    let registry: UnitRegistry
     var index = 0
     /// Binary operators, percentages, and function calls seen; zero means "not math".
     private(set) var operations = 0
     /// Units written after numbers, in order, for picking how to show the result.
     private(set) var usedUnits: [UnitExpression] = []
 
-    init(tokens: [Token], units: [String: Candidate]) {
+    init(tokens: [Token], units: [String: Candidate], registry: UnitRegistry) {
         self.tokens = tokens
         self.units = units
+        self.registry = registry
     }
 
     var isAtEnd: Bool { index == tokens.count }
@@ -181,8 +184,8 @@ struct Parser {
             return inner
         case .word(let word):
             switch word.lowercased() {
-            case "pi", "π": return Quantity(value: .approx(.pi), dimension: .none)
-            case "e": return Quantity(value: .approx(M_E), dimension: .none)
+            case "pi", "π": return Quantity(value: Number.pi, dimension: .none)
+            case "e": return Quantity(value: Number.e, dimension: .none)
             case let name: return call(name)
             }
         default:
@@ -195,9 +198,11 @@ struct Parser {
         let unitsBefore = usedUnits.count
         guard take(.open), let argument = sum()?.quantity, take(.close) else { return nil }
         operations += 1
-        // Round in the unit as written: round(1.5 ft) is 2 ft, not 0.4572 m rounded to 0.
+        // Round in the unit the argument would be shown in: round(1.5 ft) is 2 ft and
+        // round(1.5 km / 1 h) is 2 km/h, not their value in metres or m/s rounded.
         if name == "round", !argument.dimension.isNone,
-           let unit = usedUnits[unitsBefore...].first(where: { $0.dimension == argument.dimension }) {
+           let unit = Format.displayUnit(argument.value, argument.dimension,
+                                         usedUnits: Array(usedUnits[unitsBefore...]), registry: registry) {
             guard let rounded = Number.function(name, argument.value / unit.factor) else { return nil }
             return Quantity(value: rounded * Number.exact(unit.factor), dimension: argument.dimension)
         }

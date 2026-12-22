@@ -48,9 +48,31 @@ struct NumberTests {
         }
         #expect(r == Rational(BigInt(1) << 100))
         #expect(Number.exact(Rational(1, 2)).raised(to: .exact(-3))?.double == 8)
-        guard case .approx? = Number.exact(9).raised(to: .exact(1_000_000)) else {
-            Issue.record("9^1000000 should fall back to Double")
+        // Past the cap an exact power turns approximate, and past it in magnitude, undefined.
+        guard case .approx? = Number.exact(Rational(3, 2)).raised(to: .exact(100_000)) else {
+            Issue.record("1.5^100000 should be approximate")
             return
         }
+        #expect(Number.exact(9).raised(to: .exact(1_000_000))?.isDefined == false)
+    }
+
+    @Test func approximateValuesCarryTheirError() {
+        // π is known far beyond a Double, so adding and removing 1e16 loses nothing.
+        let sum = Number.exact(Rational(BigInt(10).power(16))) + Number.pi - Number.exact(Rational(BigInt(10).power(16)))
+        guard case .approx(let value, let error) = sum else {
+            Issue.record("expected an approximate value")
+            return
+        }
+        #expect(error < -200)
+        #expect((value - Rational(decimal: "3.14159265358979323846")!).absolute < Rational(1, BigInt(10).power(20)))
+        // sin(pi) in Double is 1.2e-16, but π's Double is off by about that much, so it's 0.
+        #expect(Number.function("sin", .pi)?.isIndistinguishableFromZero == true)
+        #expect(Number.function("sin", .exact(Rational(1, BigInt(10).power(16))))?.isIndistinguishableFromZero == false)
+        // An exact 0 times anything is exactly 0.
+        guard case .exact(let zero) = Number.exact(0) * .pi else {
+            Issue.record("0 × pi should be exact")
+            return
+        }
+        #expect(zero == 0)
     }
 }

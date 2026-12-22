@@ -1,15 +1,13 @@
 import BigInt
 
-/// Turns values into text from their exact digits, never through `Double` printing: an exact
-/// value shows exactly, and an approximate one from the exact value of its `Double`. Rounding
-/// is half to even, like `NumberFormatter`'s default.
+/// Turns values into text from their exact digits, never through `Double` printing. An
+/// approximate value shows as 0 when its error bound covers 0, and with no more digits than
+/// its bound supports. Rounding is half to even, like `NumberFormatter`'s default.
 enum Format {
     /// How to show `value` of `dimension`, as (display, copyText), or `nil` when it isn't a
     /// kind anything in the query or registry can name (e.g. GB²).
     ///
-    /// In order: the `in`/`to` target; the category's ladder when it always uses one (data);
-    /// the first unit in the query of the same kind ("5 ft + 3 in" stays in feet); the
-    /// category's ladder.
+    /// The `in`/`to` target if there is one, otherwise `displayUnit`.
     static func result(_ value: Number, _ dimension: Dimension, target: UnitExpression?,
                        usedUnits: [UnitExpression], registry: UnitRegistry) -> (String, String)? {
         if let target {
@@ -19,15 +17,25 @@ enum Format {
         if dimension.isNone {
             return both { number(value, grouping: $0) }
         }
+        guard let unit = displayUnit(value, dimension, usedUnits: usedUnits, registry: registry) else { return nil }
+        return both { quantity(value / unit.factor, unit: unit.symbol, grouping: $0) }
+    }
+
+    /// The unit to show `value` of `dimension` in when there's no target, or `nil` if
+    /// nothing can name it. In order: the category's ladder when it always uses one (data);
+    /// the first unit in the query of the same kind ("5 ft + 3 in" stays in feet); the
+    /// category's ladder.
+    static func displayUnit(_ value: Number, _ dimension: Dimension, usedUnits: [UnitExpression],
+                            registry: UnitRegistry) -> (symbol: String, factor: Rational)? {
         let category = registry.category(for: dimension)
         if let category, category.alwaysUsesLadder, let step = category.readable(value) {
-            return both { quantity(step.amount, unit: step.unit.symbol, grouping: $0) }
+            return (step.unit.symbol, step.unit.factor)
         }
         if let unit = usedUnits.first(where: { $0.dimension == dimension }) {
-            return both { quantity(value / unit.factor, unit: unit.symbol, grouping: $0) }
+            return (unit.symbol, unit.factor)
         }
         if let step = category?.readable(value) {
-            return both { quantity(step.amount, unit: step.unit.symbol, grouping: $0) }
+            return (step.unit.symbol, step.unit.factor)
         }
         return nil
     }
@@ -42,14 +50,15 @@ enum Format {
 
     /// Up to 12 significant digits; very large or small values as e.g. "1.152921505e18".
     static func number(_ value: Number, grouping: Bool) -> String {
-        guard let r = value.rational else { return String(value.double) }
-        guard !r.isZero else { return "0" }
+        guard let r = value.rational else { return "?" }
+        guard !value.isIndistinguishableFromZero else { return "0" }
+        let reliable = max(1, value.reliableDigits ?? .max)
         let magnitude = r.absolute
         guard magnitude >= scientificAbove || magnitude < scientificBelow else {
-            let (digits, exponent) = significantDigits(magnitude, count: 12)
+            let (digits, exponent) = significantDigits(magnitude, count: min(12, reliable))
             return plain(digits, exponent: exponent, negative: r.isNegative, grouping: grouping)
         }
-        let (significant, exponent) = significantDigits(magnitude, count: 10)
+        let (significant, exponent) = significantDigits(magnitude, count: min(10, reliable))
         var digits = significant
         while digits.count > 1, digits.hasSuffix("0") { digits.removeLast() }
         let mantissa = digits.count > 1 ? "\(digits.first!).\(digits.dropFirst())" : digits
@@ -58,7 +67,8 @@ enum Format {
 
     /// An amount of `unit`: up to 2 decimals, or 3 significant digits below 1.
     static func quantity(_ amount: Number, unit: String, grouping: Bool) -> String {
-        guard let r = amount.rational else { return String(amount.double) + " " + unit }
+        guard let shown = amount.rational else { return "? " + unit }
+        let r = amount.isIndistinguishableFromZero ? 0 : shown
         let text: String
         if !r.isZero, r.absolute < 1 {
             let (digits, exponent) = significantDigits(r.absolute, count: 3)

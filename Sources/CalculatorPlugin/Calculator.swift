@@ -51,18 +51,18 @@ enum Calculator {
 
         var target: UnitExpression?
         if let targetTokens {
-            var parser = Parser(tokens: targetTokens, units: resolution.units)
+            var parser = Parser(tokens: targetTokens, units: resolution.units, registry: registry)
             guard let unit = parser.unitExpression(), parser.isAtEnd else { return nil }
             target = unit
         }
-        var parser = Parser(tokens: body, units: resolution.units)
+        var parser = Parser(tokens: body, units: resolution.units, registry: registry)
         guard let result = parser.parse(), parser.isAtEnd,
               explicit || asPercent || parser.operations > 0 || target != nil,
-              result.value.isFinite else { return nil }
+              result.value.isDefined else { return nil }
         let value = result.value
         if asPercent {
             let percent = value * Number.exact(100)
-            guard result.dimension.isNone, percent.isFinite else { return nil }
+            guard result.dimension.isNone, percent.isDefined else { return nil }
             let (display, copyText) = Format.both { Format.number(percent, grouping: $0) + "%" }
             return Calculation(expression: expression, value: value.double, display: display, copyText: copyText, note: note)
         }

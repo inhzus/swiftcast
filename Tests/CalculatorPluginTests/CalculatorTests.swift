@@ -112,6 +112,22 @@ struct CalculatorTests {
         #expect(display("log(0.001)") == "-3")
         #expect(display("round(2.5) + round(-2.5)") == "0")
         #expect(display("sqrt(-1)") == nil)
+        // π and e carry ~80 digits and every approximate value its error bound, so nothing is
+        // lost to Double rounding, and 0 is shown only when the bound covers it.
+        #expect(display("1e16 + pi - 1e16") == "3.14159265359")
+        #expect(display("1e16 + sin(1) - 1e16") == "0.841470984808")
+        #expect(display("pi - pi") == "0")
+        #expect(display("0 * pi") == "0")
+        #expect(display("sin(pi) * 10^30") == "0")
+        #expect(display("e^1000") == "1.970071114e434")
+        #expect(display("e^-1000") == "5.075958898e-435")
+        #expect(display("pi^100") == "5.187848314e49")
+        #expect(display("1.5^100000") == "1.336304922e17609")
+        #expect(display("10^(1/3)") == "2.15443469003")
+        // Undefined rather than a huge or wrong number.
+        for input in ["1/sin(pi)", "tan(pi/2)", "1/(pi - pi)", "ln(-pi)", "(-8)^(1/3)", "log(0)"] {
+            #expect(display(input) == nil, "\(input)")
+        }
     }
 
     @Test func scientificNotationInput() {
@@ -126,6 +142,13 @@ struct CalculatorTests {
         }
         #expect(display("10^-12 as %") == "1e-10%")
         #expect(display("1e-10% as %") == "1e-10%")
+        // Input accepts anything an exact result can be, so huge results round-trip too.
+        #expect(display("1e10000 as %") == "1e10002%")
+        #expect(display("=1e10002%") == "1e10000")
+        #expect(display("1e19700 as %") == "1e19702%")
+        #expect(display("=1e19702%") == "1e19700")
+        #expect(display("=1e30000") == nil)
+        #expect(display("1e19000 * 1e19000") == nil)
         #expect(display("1e10") == nil)
     }
 
@@ -136,6 +159,11 @@ struct CalculatorTests {
         #expect(display("round(1.5 GB)") == "2 GB")
         #expect(display("round(2.4 ft) in in") == "24 in")
         #expect(display("round(1.5 ft + 1 in)") == "2 ft")
+        // round works in the unit its argument would be shown in.
+        #expect(display("round(1.5 km / 1 h)") == "2 km/h")
+        #expect(display("round(1.5 km / 1 h) in km/h") == "2 km/h")
+        #expect(display("round(1 GB / 20 MB/s)") == "51 s")
+        #expect(display("round(1500 MB)") == "1 GB")
     }
 
     @Test func asPercent() {

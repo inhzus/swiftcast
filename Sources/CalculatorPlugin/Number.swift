@@ -32,7 +32,10 @@ struct Rational: Hashable, Sendable {
         guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
               let integer = BigInt(digits, radix: 10) else { return nil }
         exponent -= fraction.count
-        guard exponent.magnitude <= 10_000 else { return nil }
+        // Accept anything an exact result can be (see `Number.maxExactBits`), with room for
+        // a shown result's rounding and a "%", so every result can be typed back in.
+        let bits = Double(digits.count + Int(exponent.magnitude)) * log2(10)
+        guard bits <= Double(Number.maxExactBits + 256) else { return nil }
         let scale = BigInt(10).power(Int(exponent.magnitude))
         self = exponent >= 0 ? Rational(integer * scale) : Rational(integer, scale)
     }
@@ -50,6 +53,26 @@ struct Rational: Hashable, Sendable {
     var isNegative: Bool { numerator < 0 }
     var isInteger: Bool { denominator == 1 }
     var absolute: Rational { isNegative ? -self : self }
+
+    /// An upper bound on log₂|self|: |self| < 2^this. `nil` for 0.
+    var log2Ceiling: Int? {
+        isZero ? nil : numerator.magnitude.bitWidth - denominator.magnitude.bitWidth + 1
+    }
+
+    /// A lower bound on log₂|self|: |self| ≥ 2^this. `nil` for 0.
+    var log2Floor: Int? {
+        isZero ? nil : numerator.magnitude.bitWidth - denominator.magnitude.bitWidth - 1
+    }
+
+    static func powerOfTwo(_ k: Int) -> Rational {
+        k >= 0 ? Rational(BigInt(1) << k) : Rational(1, BigInt(1) << -k)
+    }
+
+    /// The nearest multiple of 2^k.
+    func rounded(toMultipleOfPowerOfTwo k: Int) -> Rational {
+        let unit = Rational.powerOfTwo(k)
+        return (self / unit).rounded() * unit
+    }
 
     /// 0 to a negative power is `nil`.
     func power(_ n: Int) -> Rational? {
@@ -159,154 +182,285 @@ extension Rational: ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral {
     }
 }
 
-/// A calculator value: exact when it can be, otherwise a `Double`.
+/// A calculator value: exact when it can be, otherwise a value with a known error bound.
 ///
-/// Exact with exact stays exact. `sin`, `cos`, `tan`, `ln`, roots that aren't exact,
-/// fractional powers, π and e give approximate values, and anything touching one is
-/// approximate too. Only approximate values are ever rounded to 0, and only when the
-/// result is within their own rounding error: `sin(pi)` is 0, `sin(10^-16)` is not.
+/// Exact with exact stays exact. π and e are known to about 80 digits; `sin`, `cos`, `tan`,
+/// `ln`, `log`, roots and fractional powers are computed in `Double` and record how far off
+/// they can be. Every operation carries that bound along, so precision is lost only where it
+/// really is: 1e16 + pi − 1e16 is 3.14159265359, and a result is shown as 0 only when its
+/// bound covers 0, as for sin(pi).
 enum Number: Sendable {
     case exact(Rational)
-    case approx(Double)
+    /// Within 2^`error` of `value`.
+    case approx(Rational, error: Int)
+    /// No meaningful value: overflow, sqrt(-1), or dividing by something that might be 0.
+    case undefined
 
-    /// Approximate, with -0 turned into 0 so it never shows as "-0".
-    static func approximate(_ value: Double) -> Number {
-        .approx(value == 0 ? 0 : value)
-    }
-
-    /// Exact powers are capped at about this many bits (some 20,000 digits), beyond which
-    /// they fall back to `pow`.
+    /// Exact values are capped at about this many bits in numerator or denominator (some
+    /// 19,700 digits, so magnitudes up to about 1e19728). Past it they become approximate,
+    /// and approximate values past it in magnitude are undefined, so every result can be
+    /// typed back in.
     static let maxExactBits = 65_536
 
-    var double: Double {
+    static let pi = Number.approx(
+        Rational(decimal: "3.14159265358979323846264338327950288419716939937510582097494459230781640628620899")!,
+        error: -260)
+    static let e = Number.approx(
+        Rational(decimal: "2.71828182845904523536028747135266249775724709369995957496696762772407663035354759")!,
+        error: -260)
+
+    /// The value, and the error exponent (`nil` when exact); `nil` when undefined.
+    private var parts: (value: Rational, error: Int?)? {
         switch self {
-        case .exact(let r): r.double
-        case .approx(let d): d
+        case .exact(let r): (r, nil)
+        case .approx(let v, let k): (v, k)
+        case .undefined: nil
         }
     }
 
-    /// The exact value, or the exact value of the `Double`; `nil` for ∞ and NaN.
-    var rational: Rational? {
-        switch self {
-        case .exact(let r): r
-        case .approx(let d): d.isFinite ? Rational(exactly: d) : nil
-        }
-    }
-
-    var isFinite: Bool {
-        if case .approx(let d) = self { return d.isFinite }
+    var isDefined: Bool {
+        if case .undefined = self { return false }
         return true
     }
 
-    var isZero: Bool {
+    /// The value to show: exact, or the middle of what's known.
+    var rational: Rational? { parts?.value }
+
+    var double: Double { parts?.value.double ?? .nan }
+
+    /// An exact 0, or an approximate value whose error bound covers 0.
+    var isIndistinguishableFromZero: Bool {
         switch self {
         case .exact(let r): r.isZero
-        case .approx(let d): d == 0
+        case .approx(let v, let k): v.absolute <= .powerOfTwo(k)
+        case .undefined: false
         }
     }
 
-    /// The value as an `Int` when it's a whole number that fits.
+    /// How many significant decimal digits of an approximate value can be trusted.
+    var reliableDigits: Int? {
+        guard case .approx(let v, let k) = self, let low = v.log2Floor else { return nil }
+        return Int((Double(low - k) * log10(2.0)).rounded(.down))
+    }
+
+    var isZero: Bool {
+        if case .exact(let r) = self { return r.isZero }
+        return false
+    }
+
+    /// The value as an `Int` when it's an exact whole number that fits.
     var integer: Int? {
-        switch self {
-        case .exact(let r): r.isInteger ? Int(exactly: r.numerator) : nil
-        case .approx(let d): Int(exactly: d)
-        }
+        guard case .exact(let r) = self, r.isInteger else { return nil }
+        return Int(exactly: r.numerator)
     }
 
     /// |self| ≥ `bound`, for picking a unit from a ladder.
     func magnitudeIsAtLeast(_ bound: Rational) -> Bool {
-        switch self {
-        case .exact(let r): r.absolute >= bound
-        case .approx(let d): abs(d) >= bound.double
+        parts.map { $0.value.absolute >= bound } ?? false
+    }
+
+    /// Exact, unless it has outgrown `maxExactBits`.
+    static func checked(_ r: Rational) -> Number {
+        let bits = max(r.numerator.magnitude.bitWidth, r.denominator.magnitude.bitWidth)
+        guard bits > maxExactBits, let top = r.log2Ceiling else { return .exact(r) }
+        return approximate(r, error: top - 128)
+    }
+
+    /// An approximate value, undefined when it or its error is beyond the cap, and kept only
+    /// as precise as it's known so its size stays bounded: rounding it to a grid 2^64 finer
+    /// than the error at most doubles the error.
+    static func approximate(_ value: Rational, error k: Int) -> Number {
+        guard k <= maxExactBits else { return .undefined }
+        if let top = value.log2Ceiling, abs(top) > maxExactBits, value.absolute > .powerOfTwo(k) {
+            return .undefined
         }
+        let grid = k - 64
+        if value.denominator.magnitude.bitWidth > max(0, -grid) + 64 {
+            return .approx(value.rounded(toMultipleOfPowerOfTwo: grid), error: k + 1)
+        }
+        return .approx(value, error: k)
     }
 
     static prefix func - (x: Number) -> Number {
         switch x {
         case .exact(let r): .exact(-r)
-        case .approx(let d): .approximate(-d)
+        case .approx(let v, let k): .approx(-v, error: k)
+        case .undefined: .undefined
         }
     }
 
-    /// An approximate sum that cancels to within a few ulps of its larger operand is
-    /// rounding error, as in sqrt(2)^2 − 2, and becomes 0.
     static func + (a: Number, b: Number) -> Number {
-        if case .exact(let x) = a, case .exact(let y) = b { return .exact(x + y) }
-        let (x, y) = (a.double, b.double)
-        let sum = x + y
-        return .approximate(abs(sum) <= 4 * max(abs(x), abs(y)).ulp ? 0 : sum)
+        guard case let (x, ea)? = a.parts, case let (y, eb)? = b.parts else { return .undefined }
+        switch (ea, eb) {
+        case (nil, nil): return checked(x + y)
+        case let (ea?, eb?): return approximate(x + y, error: max(ea, eb) + 1)
+        default: return approximate(x + y, error: (ea ?? eb)!)
+        }
     }
 
     static func - (a: Number, b: Number) -> Number {
         a + -b
     }
 
+    /// |xy − (x ± rx)(y ± ry)| ≤ |x|ry + |y|rx + rx·ry.
     static func * (a: Number, b: Number) -> Number {
-        if case .exact(let x) = a, case .exact(let y) = b { return .exact(x * y) }
-        return .approximate(a.double * b.double)
+        guard case let (x, ea)? = a.parts, case let (y, eb)? = b.parts else { return .undefined }
+        if ea == nil, eb == nil { return checked(x * y) }
+        var terms: [Int] = []
+        if let eb, let top = x.log2Ceiling { terms.append(top + eb) }
+        if let ea, let top = y.log2Ceiling { terms.append(top + ea) }
+        if let ea, let eb { terms.append(ea + eb) }
+        guard let largest = terms.max() else { return .exact(0) }  // an exact 0 times anything
+        return approximate(x * y, error: largest + 2)
     }
 
     /// By a unit factor, which is never zero.
     static func / (a: Number, b: Rational) -> Number {
-        switch a {
-        case .exact(let x): .exact(x / b)
-        case .approx(let d): .approximate(d / b.double)
-        }
+        a * .exact(1 / b)
     }
 
-    /// `nil` when dividing by zero.
+    /// `nil` when dividing by an exact 0; undefined when the divisor might be 0.
     func divided(by b: Number) -> Number? {
-        guard !b.isZero else { return nil }
-        if case .exact(let x) = self, case .exact(let y) = b { return .exact(x / y) }
-        return .approximate(double / b.double)
+        guard case let (x, ea)? = parts, case let (y, eb)? = b.parts else { return .undefined }
+        guard let low = y.log2Floor else { return eb == nil ? nil : .undefined }
+        if ea == nil, eb == nil { return Self.checked(x / y) }
+        // |x/y − (x ± rx)/(y ± ry)| ≤ (rx + |x/y|·ry) / (|y| − ry), and ry ≤ |y|/2.
+        if let eb, eb > low - 1 { return .undefined }
+        let quotient = x / y
+        var terms: [Int] = []
+        if let ea { terms.append(ea) }
+        if let eb, let top = quotient.log2Ceiling { terms.append(top + eb) }
+        guard let largest = terms.max() else { return .exact(0) }
+        return Self.approximate(quotient, error: largest + 2 - low)
     }
 
-    /// Exact for an exact base and a whole exponent, within `maxExactBits`; otherwise `pow`.
-    /// `nil` for 0 to a negative power.
+    /// Whole exponents (up to 2^20) by squaring, exact while that stays within the cap;
+    /// anything else through `pow`. `nil` for an exact 0 to a negative power.
     func raised(to exponent: Number) -> Number? {
-        if case .exact(let base) = self, case .exact(let e) = exponent, e.isInteger,
-           let n = Int(exactly: e.numerator), n.magnitude <= UInt(Self.maxExactBits) {
-            let width = max(base.numerator.magnitude.bitWidth, base.denominator.magnitude.bitWidth)
-            if n.magnitude * UInt(width) <= UInt(Self.maxExactBits) {
-                return base.power(n).map(Number.exact)
+        guard case let (x, ea)? = parts, case let (y, eb)? = exponent.parts else { return .undefined }
+        if eb == nil, y.isInteger, let n = Int(exactly: y.numerator), n.magnitude <= 1 << 20 {
+            if x.isZero, ea == nil, n < 0 { return nil }
+            let width = max(x.numerator.magnitude.bitWidth, x.denominator.magnitude.bitWidth)
+            if ea == nil, n.magnitude * UInt(width) <= UInt(Self.maxExactBits) {
+                return x.power(n).map(Number.exact)
             }
+            var result = Number.exact(1), base = self, remaining = n.magnitude
+            while true {
+                if remaining & 1 == 1 { result = result * base }
+                remaining >>= 1
+                guard remaining > 0, result.isDefined else { break }
+                base = base * base
+                guard base.isDefined else { return .undefined }
+            }
+            if n >= 0 { return result }
+            return Number.exact(1).divided(by: result)
         }
-        if isZero && exponent.double < 0 { return nil }
-        return .approximate(pow(double, exponent.double))
+        return Self.approximatePower(x, ea, y, eb)
     }
+
+    /// x^y in `Double`, with relative error |y|·rx/|x| + |ln x|·ry.
+    private static func approximatePower(_ x: Rational, _ ea: Int?, _ y: Rational, _ eb: Int?) -> Number {
+        if x.isZero, ea == nil {
+            return y > 0 && excludesZero(y, eb) ? .exact(0) : .undefined
+        }
+        guard case let (xd, iex)? = inputError(x, ea), case let (yd, iey)? = inputError(y, eb) else {
+            return .undefined
+        }
+        let integerExponent = iey == nil && y.isInteger
+        guard excludesZero(x, iex), x > 0 || integerExponent else { return .undefined }
+        let r = pow(xd, yd)
+        guard r.isFinite else { return .undefined }
+        var relative = 0.0
+        if let iex { relative += abs(yd) * Double(sign: .plus, exponent: iex, significand: 1) / abs(xd) }
+        if let iey { relative += abs(log(abs(xd))) * Double(sign: .plus, exponent: iey, significand: 1) }
+        guard relative <= 0.25 else { return .undefined }
+        var largest = r.ulp.exponent + 1
+        let bound = abs(r) * relative * 2
+        if bound > 0 { largest = max(largest, ceilLog2(bound)) }
+        return approximate(Rational(exactly: r), error: largest + 1)
+    }
+
+    private static let functions: Set<String> = ["abs", "round", "sqrt", "log", "ln", "sin", "cos", "tan"]
 
     /// One of the calculator's functions of a plain number; `nil` for an unknown name.
     static func function(_ name: String, _ x: Number) -> Number? {
+        guard functions.contains(name) else { return nil }
+        guard case let (v, error)? = x.parts else { return .undefined }
         switch name {
         case "abs":
-            switch x {
-            case .exact(let r): return .exact(r.absolute)
-            case .approx(let d): return .approx(abs(d))
-            }
+            return error.map { Number.approx(v.absolute, error: $0) } ?? .exact(v.absolute)
         case "round":
-            switch x {
-            case .exact(let r): return .exact(r.rounded())
-            case .approx(let d): return .approximate(d.rounded())
-            }
+            return .exact(v.rounded())
         case "sqrt":
-            if case .exact(let r) = x, let root = r.exactSquareRoot { return .exact(root) }
-            return .approximate(sqrt(x.double))
-        case "log":
-            if case .exact(let r) = x, let k = r.powerOfTen { return .exact(Rational(BigInt(k))) }
-            return .approximate(log10(x.double))
-        case "ln":
-            if case .exact(let r) = x, r == 1 { return .exact(0) }
-            return .approximate(log(x.double))
-        case "sin", "cos", "tan":
-            if case .exact(let r) = x, r.isZero { return .exact(name == "cos" ? 1 : 0) }
-            let d = x.double
-            let result = name == "sin" ? sin(d) : name == "cos" ? cos(d) : tan(d)
-            // An approximate argument (like pi) is off by up to an ulp, so a result that
-            // small is indistinguishable from 0: sin(pi) is 1.2e-16 in Double.
-            if case .approx = x, abs(result) <= 4 * d.ulp { return .approx(0) }
-            return .approximate(result)
-        default:
-            return nil
+            if error == nil, let root = v.exactSquareRoot { return .exact(root) }
+            guard case let (xd, inErr)? = inputError(v, error) else { return .undefined }
+            if !excludesZero(v, inErr) {
+                // Might be 0, or noise either side of it. sqrt is steep there, so the error
+                // is about the square root of the uncertainty.
+                let top = [v.log2Ceiling, inErr].compactMap { $0 }.max() ?? 0
+                return approximate(Rational(exactly: sqrt(max(xd, 0))), error: (top + 2) / 2 + 2)
+            }
+            guard v > 0 else { return .undefined }
+            let r = sqrt(xd)
+            return fromDouble(r, inputError: inErr, derivative: 1 / r)
+        case "log", "ln":
+            if error == nil {
+                if name == "log", let k = v.powerOfTen { return .exact(Rational(BigInt(k))) }
+                if v == 1 { return .exact(0) }
+            }
+            guard case let (xd, inErr)? = inputError(v, error), v > 0, excludesZero(v, inErr) else {
+                return .undefined
+            }
+            let r = name == "log" ? log10(xd) : log(xd)
+            return fromDouble(r, inputError: inErr, derivative: 2 / xd / (name == "log" ? log(10.0) : 1))
+        default:  // sin, cos, tan
+            if error == nil, v.isZero { return .exact(name == "cos" ? 1 : 0) }
+            guard case let (xd, inErr)? = inputError(v, error) else { return .undefined }
+            if name == "tan" {
+                let c = cos(xd)
+                // Too close to a pole to say anything.
+                if let inErr, Double(sign: .plus, exponent: inErr, significand: 4) > abs(c) {
+                    return .undefined
+                }
+                return fromDouble(tan(xd), inputError: inErr, derivative: 4 / (c * c))
+            }
+            return fromDouble(name == "sin" ? sin(xd) : cos(xd), inputError: inErr, derivative: 1)
         }
+    }
+
+    /// `x` as a `Double`, and the exponent bounding how far that is from the true value:
+    /// the conversion's rounding plus `x`'s own error. `nil` when `x` doesn't fit in a `Double`.
+    private static func inputError(_ x: Rational, _ error: Int?) -> (Double, Int?)? {
+        let xd = x.double
+        guard xd.isFinite else { return nil }
+        let conversion: Int? = Rational(exactly: xd) == x ? nil : xd.ulp.exponent
+        switch (conversion, error) {
+        case let (c?, e?): return (xd, max(c, e) + 1)
+        case let (c, e): return (xd, c ?? e)
+        }
+    }
+
+    /// A function's `Double` result: within a couple of ulps (libm's accuracy), plus how far
+    /// the input's error can move it, bounded by `derivative` × the input error.
+    private static func fromDouble(_ r: Double, inputError: Int?, derivative: Double) -> Number {
+        guard r.isFinite else { return .undefined }
+        var largest = r.ulp.exponent + 1
+        if let inputError {
+            guard derivative.isFinite else { return .undefined }
+            if derivative > 0 { largest = max(largest, ceilLog2(derivative) + inputError + 1) }
+        }
+        return approximate(Rational(exactly: r), error: largest + 1)
+    }
+
+    /// Whether a value known to within 2^`error` (or exactly) is certainly not 0, with margin.
+    private static func excludesZero(_ x: Rational, _ error: Int?) -> Bool {
+        guard !x.isZero else { return false }
+        guard let error else { return true }
+        return x.absolute > .powerOfTwo(error + 1)
+    }
+
+    /// ⌈log₂ x⌉ for a positive, finite x.
+    private static func ceilLog2(_ x: Double) -> Int {
+        Int(log2(x).rounded(.up))
     }
 }
