@@ -29,11 +29,10 @@ public enum Calculator {
         evaluate(input, registry: .builtIn)
     }
 
-    /// Computes the constants π and ln 2 to the bits queries may need, which takes tens of
-    /// milliseconds; call it off the main thread at launch so no keystroke pays for it.
+    /// Builds the unit registry; call it off the main thread at launch so the first keystroke
+    /// doesn't pay for it.
     public static func prewarm() {
-        Elementary.prewarm()
-        _ = evaluate("1 m + 1 ft")  // builds the unit registry
+        _ = evaluate("1 m + 1 ft")
     }
 
     static func evaluate(_ input: String, registry: UnitRegistry) -> Calculation? {

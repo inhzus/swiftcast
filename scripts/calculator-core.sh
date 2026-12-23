@@ -11,8 +11,10 @@ ROOT="$PWD"
 PKG="$ROOT/.build/calculator-core"
 mkdir -p "$PKG/Sources" "$PKG/Tests"
 ln -sfn "$ROOT/Sources/CalculatorCore" "$PKG/Sources/CalculatorCore"
+ln -sfn "$ROOT/Sources/CFlint" "$PKG/Sources/CFlint"
 ln -sfn "$ROOT/Sources/CalcEval" "$PKG/Sources/calc-eval"
 ln -sfn "$ROOT/Tests/CalculatorCoreTests" "$PKG/Tests/CalculatorCoreTests"
+FLINT_PREFIX="$(scripts/build-flint.sh)"
 # The app's platforms line (Mutex needs macOS 15); Linux ignores it.
 PLATFORMS="$(grep -m1 '^ *platforms:' Package.swift)"
 [ -n "$PLATFORMS" ] || { echo "no platforms line in Package.swift" >&2; exit 1; }
@@ -26,7 +28,12 @@ let package = Package(
 $PLATFORMS
     dependencies: [.package(url: "https://github.com/attaswift/BigInt", exact: "6.0.1")],
     targets: [
-        .target(name: "CalculatorCore", dependencies: [bigInt]),
+        .target(name: "CFlint",
+                cSettings: [.unsafeFlags(["-I", "$FLINT_PREFIX/include"])],
+                linkerSettings: [.unsafeFlags(["-L", "$FLINT_PREFIX/lib"]),
+                                 .linkedLibrary("flint"), .linkedLibrary("mpfr"), .linkedLibrary("gmp")]),
+        .target(name: "CalculatorCore", dependencies: [bigInt, "CFlint"],
+                swiftSettings: [.unsafeFlags(["-Xcc", "-I", "-Xcc", "$FLINT_PREFIX/include"])]),
         .executableTarget(name: "calc-eval", dependencies: ["CalculatorCore"]),
         .testTarget(name: "CalculatorCoreTests", dependencies: ["CalculatorCore", bigInt]),
     ]

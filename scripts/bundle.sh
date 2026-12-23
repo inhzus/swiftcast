@@ -19,6 +19,7 @@ if [[ "$(uname -m)" != arm64 ]]; then
 fi
 
 scripts/make-emoji-data.sh
+scripts/build-flint.sh >/dev/null  # the calculator's math libraries, linked statically
 
 # Use SwiftPM's native build path. Swift 6.3.3's universal build loses macro targets.
 swift build -c release
@@ -41,6 +42,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/SwiftCast" "$APP/Contents/MacOS/SwiftCast"
 cp Resources/Info.plist "$PLIST"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Notices and licence texts for the libraries linked in (FLINT, MPFR and GMP are LGPL).
+cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
+cp -R licenses "$APP/Contents/Resources/licenses"
 # Plugins' resource bundles (such as the Emoji plugin's names), which they look for here.
 for bundle in "$BIN_DIR"/*.bundle; do
     cp -R "$bundle" "$APP/Contents/Resources/"

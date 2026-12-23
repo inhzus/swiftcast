@@ -195,8 +195,12 @@ struct CalculatorTests {
         #expect(display("round(0.5 - 1e-300 + e - e)") == "0")
         #expect(display("e + 1e-500 - e") == "1e-500")
         #expect(display("1e600 * (e - e)") == "0")
-        // Past `Number.maxDecisionBits`, no result rather than a guess.
-        #expect(display("1e-2400 + e - e") == nil)
+        #expect(display("1e-4000 + e - e") == "1e-4000")
+        #expect(display("round(0.5 - 1e-4000 + sqrt(2) - sqrt(2))") == "0")
+        #expect(display("1e4900 * (1e-4900 + e - e)") == "1")
+        // Past `Number.maxDecisionBits` (0 ± 1e4900 · 2^-16384 isn't tight), no result
+        // rather than a guess.
+        #expect(display("1e4900 * (e - e)") == nil)
         // Plain or scientific by the value as rounded, so results read the same typed back.
         #expect(display("e - 1e15") == "-1e15")
         #expect(display("=999999999999999.7") == "1e15")
@@ -207,7 +211,8 @@ struct CalculatorTests {
     @Test func workBudget() {
         #expect(display("sin(1e2000)") == "0.267836744214")
         #expect(display("sin(1e3000)") == "0.834839070326")
-        #expect(display("sin(1e4000)") == nil)  // reducing it needs π to over 13,000 bits
+        #expect(display("sin(1e4000)") == "0.486928099873")
+        #expect(display("sin(1e4900)") == "-0.602173793506")  // near the top of the range
         #expect(display("1.5^20000") == "6.686226948e3521")
         #expect(display("1.5^100000") == nil)  // past 1e4932
     }

@@ -11,6 +11,10 @@ scripts/bundle.sh                # build an arm64 "build/SwiftCast Dev.app"
 open "build/SwiftCast Dev.app" --args --show
 ```
 
+They also build the calculator's math libraries (GMP, MPFR and FLINT, pinned in
+`scripts/build-flint.sh`) from source as static libraries into `.build/flint`. That takes a few
+minutes the first time and is skipped after; a plain `swift build` needs it done once.
+
 `scripts/test.sh` and `scripts/bundle.sh` first generate the Emoji plugin's data with
 `scripts/make-emoji-data.sh`, which isn't in git. The first run needs a network connection, and
 if the download fails the build fails. Later runs skip it while the data is up to date. Before

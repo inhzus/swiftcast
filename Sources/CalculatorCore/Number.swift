@@ -398,13 +398,15 @@ enum Number: Sendable {
     static let defaultPrecision = precisionLevels[0]
 
     /// The most bits the calculator escalates to while a result is undecided (see
-    /// `Calculator.evaluate`). Past it, a result it can't tell from 0 or a half has no value.
-    static let maxDecisionBits = 4096
+    /// `Calculator.evaluate`), as many as the range spans, so a query has to span more than
+    /// 1e-4932 to 1e4932 to need more. Past it, a result it can't tell from 0 or a half has no
+    /// value. Arb does a function at this precision in a few milliseconds.
+    static let maxDecisionBits = 16_384
 
     /// The most bits any step may work with, which bounds the time a query takes (it runs on
-    /// every keystroke): reducing sin(x) needs π to about log₂|x| + precision bits, so angles
-    /// past about 1e3600 have no result.
-    static let maxWorkingBits = 12_288
+    /// every keystroke): reducing sin(x) needs π to about log₂|x| + precision bits. This covers
+    /// every angle within the range (about 1e4932) at every precision level.
+    static let maxWorkingBits = 20_000
 
     static var pi: Number { Number.pi(precision: defaultPrecision) }
     static var e: Number { Number.e(precision: defaultPrecision) }
@@ -565,7 +567,12 @@ enum Number: Sendable {
     /// |xy − (x ± rx)(y ± ry)| ≤ |x|ry + |y|rx + rx·ry.
     static func * (a: Number, b: Number) -> Number {
         guard case let (x, ea)? = a.parts, case let (y, eb)? = b.parts else { return failure(a, b) }
-        if ea == nil, eb == nil { return checked(x * y) }
+        // Certainly past the range: no value, without multiplying huge numbers first.
+        if let lx = lowerLog2(x, ea), let ly = lowerLog2(y, eb), lx + ly > maxExactBits + 8 { return .undefined }
+        if ea == nil, eb == nil {
+            if let tx = x.log2Ceiling, let ty = y.log2Ceiling, tx + ty < -(maxExactBits + 8) { return .undefined }
+            return checked(x * y)
+        }
         var terms: [Int] = []
         if let eb, let top = x.log2Ceiling { terms.append(top + eb) }
         if let ea, let top = y.log2Ceiling { terms.append(top + ea) }
@@ -573,6 +580,13 @@ enum Number: Sendable {
         guard let largest = terms.max() else { return .exact(0) }  // an exact 0 times anything
         if x.isDyadic, y.isDyadic { return approximate(x * y, error: largest + 2) }
         return approximate(n: x.numerator * y.numerator, d: x.denominator * y.denominator, error: largest + 2)
+    }
+
+    /// A lower bound on log₂ of the magnitude of x ± 2^error, if it excludes 0 by a factor of 2.
+    private static func lowerLog2(_ x: Rational, _ error: Int?) -> Int? {
+        guard let floor = x.log2Floor else { return nil }
+        guard let error else { return floor }
+        return floor > error + 1 ? floor - 1 : nil
     }
 
     /// By a unit factor, which is never zero.
@@ -612,6 +626,13 @@ enum Number: Sendable {
             let width = max(x.numerator.magnitude.bitWidth, x.denominator.magnitude.bitWidth)
             if ea == nil, n.magnitude * UInt(width) <= UInt(Self.maxExactBits) {
                 return x.power(n).map(Number.exact)
+            }
+            // Past the range for certain (|x|^n beyond 2^maxExactBits, so 1/|x|^n too): no
+            // value, without squaring huge numbers first. log₂ of a lower bound on |x|.
+            let lower = x.absolute - (ea.map { Rational.powerOfTwo($0) } ?? 0)
+            if lower > 1, let floor = lower.log2Floor {
+                let log2Lower = floor >= 1 ? Double(floor) : log2(lower.double)
+                if Double(n.magnitude) * log2Lower > Double(Self.maxExactBits) + 64 { return .undefined }
             }
             // Too big to stay exact: square and multiply an approximation instead, precise
             // enough for n multiplications, so the numbers stay small (1.5^100000).
@@ -726,23 +747,14 @@ enum Number: Sendable {
             return natural.divided(by: ln(10, nil, bits: precision)) ?? .undefined
         default:  // sin, cos, tan
             if error == nil, v.isZero { return .exact(name == "cos" ? 1 : 0) }
-            // Reduce to r = x − kπ/2 first, with π to spare, so large arguments keep their
-            // precision: cos(1e16 pi) is 1.
-            guard case let (quadrant, reduced)? = reducedAngle(x, v, precision: precision) else {
-                return .undefined  // past the work budget
-            }
-            guard case let (r, rError)? = reduced.parts else { return reduced }
+            // Reducing x by π needs π to about log₂|x| more bits, which bounds the angles
+            // there's time for (Arb does the reduction itself).
+            guard precision + max(0, v.log2Ceiling ?? 0) <= maxWorkingBits else { return .undefined }
             // An angle known only to within an eighth of a radian says nothing useful.
-            if let rError, rError > -4 { return .unknown }
-            // |sin′| and |cos′| are at most 1, so r's error carries over unchanged.
-            let (sr, cr) = Elementary.sinCos(r, bits: precision)
-            let s = combined(sr, inputError: rError), c = combined(cr, inputError: rError)
-            let (sine, cosine): (Number, Number) = switch quadrant {
-            case 0: (s, c)
-            case 1: (c, -s)
-            case 2: (-s, -c)
-            default: (-c, s)
-            }
+            if let error, error > -4 { return .unknown }
+            // |sin′| and |cos′| are at most 1, so x's error carries over unchanged.
+            let (s, c) = Elementary.sinCos(v, bits: precision)
+            let sine = combined(s, inputError: error), cosine = combined(c, inputError: error)
             switch name {
             case "sin": return sine
             case "cos": return cosine
@@ -784,21 +796,6 @@ enum Number: Sendable {
     /// A function's value at the midpoint, plus how far the input's error can move it.
     private static func combined(_ result: Elementary.Result, inputError: Int?) -> Number {
         approximate(result.value, error: inputError.map { max($0, result.error) + 1 } ?? result.error)
-    }
-
-    /// x = kπ/2 + r with k the nearest whole number: (k mod 4, r). π gets enough bits that
-    /// kπ/2 stays precise, even for x near the cap.
-    private static func reducedAngle(_ x: Number, _ v: Rational, precision: Int) -> (Int, Number)? {
-        let bits = precision + max(0, v.log2Ceiling ?? 0) + 8
-        guard bits <= maxWorkingBits else { return nil }
-        let halfPi = Number.pi(precision: bits) * .exact(Rational(1, 2))
-        guard let h = halfPi.rational else { return nil }
-        // The nearest whole number to v / h, by one division rather than reducing a fraction.
-        let k = Rational(Rational.roundedQuotient(v.numerator * h.denominator, v.denominator * h.numerator))
-        if k.isZero { return (0, x) }
-        let reduced = x - .exact(k) * halfPi
-        guard reduced.isDefined else { return nil }
-        return (Int((k.numerator % 4 + 4) % 4), reduced)
     }
 
     /// Whether a value known to within 2^`error` (or exactly) is certainly not 0, with margin.

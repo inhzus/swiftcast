@@ -32,6 +32,16 @@ jobs:
           key: spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.hash }}-${{ hashFiles('Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.hash }}-
 
+      # GMP, MPFR and FLINT, built from source (minutes) only when the script changes. After
+      # the .build cache, so this one wins for .build/flint.
+      - name: Math libraries cache
+        uses: actions/cache@v4
+        with:
+          path: .build/flint
+          key: flint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-flint.sh') }}
+      - name: Build math libraries
+        run: scripts/build-flint.sh
+
       - name: Generate emoji data
         run: scripts/make-emoji-data.sh
       # One run: behavior, layout and rendering tests. CI=true makes SnapshotCheck verify
@@ -56,8 +66,15 @@ jobs:
     container: swift:6.2
     steps:
       - uses: actions/checkout@v4
-      - name: Install Python
-        run: apt-get update && apt-get install -y --no-install-recommends python3
+      - name: Install build tools
+        run: apt-get update && apt-get install -y --no-install-recommends python3 m4 make curl xz-utils
+      - name: Math libraries cache
+        uses: actions/cache@v4
+        with:
+          path: .build/flint
+          key: flint-linux-swift62-${{ runner.arch }}-${{ hashFiles('scripts/build-flint.sh') }}
+      - name: Build math libraries
+        run: scripts/build-flint.sh
       - name: Test
         run: scripts/calculator-core.sh test -c release -Xswiftc -enable-testing
       - name: Check against the reference
