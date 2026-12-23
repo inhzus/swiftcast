@@ -17,7 +17,11 @@ let package = Package(
     targets: [
         .target(name: "SwiftCastPluginKit", dependencies: [sqliteData]),
         .target(name: "AppsPlugin", dependencies: ["SwiftCastPluginKit", sqliteData]),
-        .target(name: "CalculatorPlugin", dependencies: ["SwiftCastPluginKit", bigInt]),
+        // The calculator's math has no platform dependencies, so it builds and tests on Linux.
+        .target(name: "CalculatorCore", dependencies: [bigInt]),
+        .target(name: "CalculatorPlugin", dependencies: ["SwiftCastPluginKit", "CalculatorCore"]),
+        // Evaluates queries from standard input, for scripts/calculator-check.py.
+        .executableTarget(name: "calc-eval", dependencies: ["CalculatorCore"], path: "Sources/CalcEval"),
         .target(name: "ClipboardPlugin", dependencies: ["SwiftCastPluginKit", sqliteData]),
         .target(name: "SnippetPlugin", dependencies: ["SwiftCastPluginKit", sqliteData]),
         .target(name: "SystemSettingsPlugin", dependencies: ["SwiftCastPluginKit"]),
@@ -40,7 +44,8 @@ let package = Package(
         .testTarget(name: "SwiftCastCoreTests", dependencies: ["SwiftCastCore", "SwiftCastPluginKit", sqliteData]),
         .testTarget(name: "SwiftCastPluginKitTests", dependencies: ["SwiftCastPluginKit", sqliteData]),
         .testTarget(name: "AppsPluginTests", dependencies: ["AppsPlugin", "SwiftCastPluginKit", sqliteData]),
-        .testTarget(name: "CalculatorPluginTests", dependencies: ["CalculatorPlugin", "SwiftCastPluginKit", bigInt]),
+        .testTarget(name: "CalculatorCoreTests", dependencies: ["CalculatorCore", bigInt]),
+        .testTarget(name: "CalculatorPluginTests", dependencies: ["CalculatorPlugin", "SwiftCastPluginKit"]),
         .testTarget(name: "ClipboardPluginTests", dependencies: ["ClipboardPlugin", "SwiftCastPluginKit"]),
         .testTarget(name: "SnippetPluginTests", dependencies: ["SnippetPlugin", "SwiftCastPluginKit", sqliteData]),
         .testTarget(name: "SystemSettingsPluginTests", dependencies: ["SystemSettingsPlugin", "SwiftCastPluginKit"]),

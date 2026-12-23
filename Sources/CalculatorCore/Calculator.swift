@@ -1,18 +1,18 @@
 import Foundation
 
 /// The result of a math query, ready to show and copy.
-struct Calculation: Hashable, Sendable {
+public struct Calculation: Hashable, Sendable {
     /// The query as typed, trimmed.
-    let expression: String
+    public let expression: String
     /// The value in its kind's base unit (bytes, metres, seconds…), or the plain number,
     /// as the nearest `Double`; `display` and `copyText` come from the exact value.
-    let value: Double
+    public let value: Double
     /// Formatted for display, with grouping separators (e.g. "1,536 MB").
-    let display: String
+    public let display: String
     /// The same without grouping separators, for the clipboard.
-    let copyText: String
+    public let copyText: String
     /// How ambiguous unit words were read, e.g. "B = billion"; `nil` when none were.
-    let note: String?
+    public let note: String?
 }
 
 /// Evaluates quick-math queries: arithmetic, a few functions, percentages, and units.
@@ -24,9 +24,16 @@ struct Calculation: Hashable, Sendable {
 ///
 /// The pipeline is lex → split off the target → resolve unit words → parse → format. Only
 /// the unit tables in `Units/` know about particular units.
-enum Calculator {
-    static func evaluate(_ input: String) -> Calculation? {
+public enum Calculator {
+    public static func evaluate(_ input: String) -> Calculation? {
         evaluate(input, registry: .builtIn)
+    }
+
+    /// Computes the constants π and ln 2 to the bits queries may need, which takes tens of
+    /// milliseconds; call it off the main thread at launch so no keystroke pays for it.
+    public static func prewarm() {
+        Elementary.prewarm()
+        _ = evaluate("1 m + 1 ft")  // builds the unit registry
     }
 
     static func evaluate(_ input: String, registry: UnitRegistry) -> Calculation? {
@@ -56,18 +63,23 @@ enum Calculator {
             target = unit
         }
         // Evaluate at the lowest precision first, and again with more bits only while the
-        // result isn't precise enough to show (or is undefined, which may just mean "might be
-        // 0" at this precision).
-        var parser = Parser(tokens: body, units: resolution.units, registry: registry,
-                            precision: Number.precisionLevels[0])
+        // result isn't settled (see `isSettled`).
+        let levels = Number.precisionLevels
+        var level = 0
+        var parser = Parser(tokens: body, units: resolution.units, registry: registry, precision: levels[0])
         var parsed = parser.parse()
-        for precision in Number.precisionLevels.dropFirst() where !(parsed?.value.isPreciseEnough ?? true) {
-            parser = Parser(tokens: body, units: resolution.units, registry: registry, precision: precision)
-            parsed = parser.parse()
+        while level + 1 < levels.count, !isSettled(parsed?.value, firstLevel: level == 0) {
+            level += 1
+            var retry = Parser(tokens: body, units: resolution.units, registry: registry, precision: levels[level])
+            let again = retry.parse()
+            // More bits only tighten a bound, so a result that turns undefined ran past the
+            // work budget (`Number.maxWorkingBits`): keep the one we have.
+            if parsed?.value.isDefined == true, again?.value.isDefined != true { break }
+            (parser, parsed) = (retry, again)
         }
         guard let result = parsed, parser.isAtEnd,
               explicit || asPercent || parser.operations > 0 || target != nil,
-              result.value.isDefined else { return nil }
+              result.value.isShowable else { return nil }
         let value = result.value
         if asPercent {
             let percent = value * Number.exact(100)
@@ -80,6 +92,16 @@ enum Calculator {
             return nil
         }
         return Calculation(expression: expression, value: value.double, display: display, copyText: copyText, note: note)
+    }
+
+    /// Whether more bits wouldn't change what's shown: not math, precise enough, or (from
+    /// the second level on) a bound so tight around 0 that it's shown as 0. At the first
+    /// level a small value like e^(1e-50) − 1 still looks like 0.
+    private static func isSettled(_ value: Number?, firstLevel: Bool) -> Bool {
+        guard let value else { return true }
+        if value.isPreciseEnough { return true }
+        if case .undefined = value { return true }  // more bits won't give a value
+        return !firstLevel && value.isIndistinguishableFromZero && value.isShowable
     }
 
     /// Strips a trailing "as %" (or "in %", "to %") from "0.35 as %", returning whether it did.

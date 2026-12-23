@@ -1,5 +1,5 @@
 import Testing
-@testable import CalculatorPlugin
+@testable import CalculatorCore
 
 struct CalculatorTests {
     private func display(_ input: String) -> String? {
@@ -122,7 +122,8 @@ struct CalculatorTests {
         #expect(display("e^1000") == "1.970071114e434")
         #expect(display("e^-1000") == "5.075958898e-435")
         #expect(display("pi^100") == "5.187848314e49")
-        #expect(display("1.5^100000") == "1.336304922e17609")
+        #expect(display("1.5^20000") == "6.686226948e3521")
+        #expect(display("1.5^100000") == nil)  // past 1e4932
         #expect(display("10^(1/3)") == "2.15443469003")
         // Angles are reduced by π/2 exactly, so large ones keep their precision.
         #expect(display("cos(1e16*pi)") == "1")
@@ -154,6 +155,43 @@ struct CalculatorTests {
         }
     }
 
+    /// One rule per kind of edge, rather than one fix per query.
+    @Test func edgeRules() {
+        // round decides from the bound when it can, with more bits when it can't, and with
+        // the most bits takes a value that close to a half to be the half.
+        #expect(display("round(cos(pi/3))") == "1")
+        #expect(display("round(-cos(pi/3))") == "-1")
+        #expect(display("round(sqrt(2)^2)") == "2")
+        #expect(display("round(0.1e400 * tan(2))") == "-2.185039863e399")  // bound wider than 1/2
+        // x^y and sqrt share the rule for a base that might be 0.
+        #expect(display("(pi-pi)^0.5") == "0")
+        #expect(display("sqrt(pi-pi)") == "0")
+        #expect(display("(pi-pi)^-1") == nil)
+        // Exact roots stay exact.
+        #expect(display("8^(1/3)") == "2")
+        #expect(display("27^(2/3)") == "9")
+        #expect(display("0.25^0.5") == "0.5")
+        #expect(display("(8^(1/3))^30") == "1,073,741,824")
+        // "0" only when it's 0 to at least ~30 places, not 0 ± 1e71: sin(pi) is pinned down
+        // with more bits until it is.
+        #expect(display("(1e300 - 3) * sin(pi)") == "0")
+        #expect(display("tan(pi) / 1e-300") == "0")
+        #expect(display("sin(pi) * 1e30") == "0")
+        // Plain or scientific by the value as rounded, so results read the same typed back.
+        #expect(display("e - 1e15") == "-1e15")
+        #expect(display("=999999999999999.7") == "1e15")
+        #expect(display("=0.00000000099999999999995") == "0.000000001")
+    }
+
+    /// Bounded work per query: it runs on every keystroke, on the main thread.
+    @Test func workBudget() {
+        #expect(display("sin(1e2000)") == "0.267836744214")
+        #expect(display("sin(1e3000)") == "0.834839070326")
+        #expect(display("sin(1e4000)") == nil)  // reducing it needs π to over 13,000 bits
+        #expect(display("1.5^20000") == "6.686226948e3521")
+        #expect(display("1.5^100000") == nil)  // past 1e4932
+    }
+
     @Test func scientificNotationInput() {
         #expect(display("1e-10%") == "1e-12")
         #expect(display("2e3 + 1") == "2,001")
@@ -167,12 +205,12 @@ struct CalculatorTests {
         #expect(display("10^-12 as %") == "1e-10%")
         #expect(display("1e-10% as %") == "1e-10%")
         // Input accepts anything an exact result can be, so huge results round-trip too.
-        #expect(display("1e10000 as %") == "1e10002%")
-        #expect(display("=1e10002%") == "1e10000")
-        #expect(display("1e19700 as %") == "1e19702%")
-        #expect(display("=1e19702%") == "1e19700")
+        #expect(display("1e4000 as %") == "1e4002%")
+        #expect(display("=1e4002%") == "1e4000")
+        #expect(display("1e4900 as %") == "1e4902%")
+        #expect(display("=1e4902%") == "1e4900")
         #expect(display("=1e30000") == nil)
-        #expect(display("1e19000 * 1e19000") == nil)
+        #expect(display("1e3000 * 1e3000") == nil)
         #expect(display("1e10") == nil)
         #expect(display("=1.5e-9223372036854775808") == nil)
         #expect(display("=1e9223372036854775807") == nil)

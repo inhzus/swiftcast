@@ -1,4 +1,5 @@
 import BigInt
+import Synchronization
 
 /// Square roots, exp, ln, sin and cos of exact fractions to any number of bits, in big-integer
 /// fixed point: a `BigInt` F stands for F / 2^q. Nothing goes through `Double`, so there's no
@@ -18,7 +19,12 @@ enum Elementary {
 
     /// The nearest integer to r·2^q.
     private static func fixed(_ r: Rational, _ q: Int) -> BigInt {
-        (r * .powerOfTwo(q)).rounded().numerator
+        fixed(r.numerator, r.denominator, q)
+    }
+
+    /// The nearest integer to (n/d)·2^q, for d > 0.
+    private static func fixed(_ n: BigInt, _ d: BigInt, _ q: Int) -> BigInt {
+        q >= 0 ? Rational.roundedQuotient(n << q, d) : Rational.roundedQuotient(n, d << -q)
     }
 
     /// F / 2^q.
@@ -45,8 +51,9 @@ enum Elementary {
         // √x ≥ 2^⌊low/2⌋, so q puts bits + 2 bits in the root.
         let low = x.log2Floor!
         let q = bits + 2 - (low >> 1)
-        let scaled = x * .powerOfTwo(2 * q)
-        let n = (scaled.numerator / scaled.denominator).magnitude  // ⌊x·4^q⌋
+        let n = 2 * q >= 0  // ⌊x·4^q⌋
+            ? (x.numerator.magnitude << (2 * q)) / x.denominator.magnitude
+            : x.numerator.magnitude / (x.denominator.magnitude << (-2 * q))
         // √(x·4^q) is within 1 of √n, which is within 1 of its integer part.
         let root = BigInt(sign: .plus, magnitude: n.squareRoot())
         return (value(root, q), 1 - q)
@@ -60,9 +67,12 @@ enum Elementary {
         // Halving r s times and squaring back s times needs s extra bits.
         let s = Int(Double(bits).squareRoot()) / 2
         let q = bits + guardBits + s
-        // ln 2 to q + 17 bits keeps k ln 2 (|k| < 2^17) within 2^-q.
-        let r = k == 0 ? x : x - Rational(BigInt(k)) * ln2(bits: q + 17).value
-        let small = fixed(r * .powerOfTwo(-s), q)
+        // r·2^-s in fixed point, from x and k ln 2 at 18 more bits, each within half a unit
+        // there, so with |k| < 2^17 the difference is within a unit at q after the shift.
+        let wide = q + 18
+        var rWide = fixed(x, wide)
+        if k != 0 { rWide -= BigInt(k) * fixed(ln2(bits: wide + 1).value, wide) }
+        let small = fixed(rWide, 1, -(18 + s))
         let one = BigInt(1) << q
         var sum = one, term = one, n = 1
         while true {
@@ -79,19 +89,20 @@ enum Elementary {
     /// ln x for x > 0.
     static func ln(_ x: Rational, bits: Int) -> Result {
         precondition(x > 0, "ln of a non-positive number")
-        // x = 2^m·y with y in [0.75, 1.5).
+        // x = 2^m·y with y = yn/yd in [0.75, 1.5), kept as an unreduced pair.
         var m = x.log2Floor!
-        var y = x * .powerOfTwo(-m)
-        while y >= Rational(3, 2) { y = y * Rational(1, 2); m += 1 }
-        while y < Rational(3, 4) { y = y * 2; m -= 1 }
+        var (yn, yd) = m >= 0 ? (x.numerator, x.denominator << m) : (x.numerator << -m, x.denominator)
+        while 2 * yn >= 3 * yd { yd <<= 1; m += 1 }
+        while 4 * yn < 3 * yd { yn <<= 1; m -= 1 }
         // ln y = 2 artanh(z), |z| ≤ 0.2, with z exact so y near 1 keeps every digit.
-        let z = (y - 1) / (y + 1)
+        let (zn, zd) = (yn - yd, yn + yd)
+        let zLow: Int? = zn.isZero ? nil : zn.magnitude.bitWidth - zd.magnitude.bitWidth - 1
         // With m ≠ 0, |ln x| > 0.28; otherwise ln x ≈ 2z, so precision is relative to z.
-        let absolute = bits + 3 + (m == 0 ? max(0, -(z.log2Floor ?? 0)) : 0)
+        let absolute = bits + 3 + (m == 0 ? max(0, -(zLow ?? 0)) : 0)
         let q = absolute + guardBits + 4
         var sum = BigInt(0)
-        if !z.isZero {
-            let zFixed = fixed(z, q)
+        if !zn.isZero {
+            let zFixed = fixed(zn, zd, q)
             let zSquared = product(zFixed, zFixed, q)
             var term = zFixed, k = 0
             while !term.isZero {
@@ -110,9 +121,14 @@ enum Elementary {
     /// sin r and cos r, for |r| up to about 1 (after reducing by π/2).
     static func sinCos(_ r: Rational, bits: Int) -> (sin: Result, cos: Result) {
         // cos r > 0.5 here; sin r ≈ r, so its precision is relative to r.
-        let absolute = bits + 2 + max(0, -(r.log2Floor ?? 0))
-        let q = absolute + guardBits + 4
-        let rFixed = fixed(r, q)
+        let low = r.log2Floor ?? 0
+        let absolute = bits + 2 + max(0, -low)
+        // Halve r s times so the series is short, then double back with sin 2x = 2 sin x cos x
+        // and cos 2x = cos²x − sin²x. Each doubling at most quadruples the error, so 2s more
+        // bits. A tiny r needs no halving: its series is short already.
+        let s = low < -(bits / 8) ? 0 : Int(Double(bits).squareRoot()) / 2
+        let q = absolute + guardBits + 4 + 2 * s
+        let rFixed = fixed(r.numerator, r.denominator << s, q)
         let rSquared = product(rFixed, rFixed, q)
         var sine = rFixed, term = rFixed, k = 1
         while !term.isZero {
@@ -128,22 +144,34 @@ enum Elementary {
             cosine += term
             k += 1
         }
-        let error = guardBits - 10 - q
+        for _ in 0..<s {
+            (sine, cosine) = (2 * product(sine, cosine, q), product(cosine, cosine, q) - product(sine, sine, q))
+        }
+        let error = guardBits - 10 - q + 2 * s
         return ((value(sine, q), error), (value(cosine, q), error))
     }
 
     // MARK: Constants
 
-    /// Bits the cached constants are computed to, enough for every precision level.
-    private static let cachedBits = 4_400
+    /// Bits the cached constants are computed to, once, on first use: enough for every
+    /// precision level (with exp's extra bits).
+    private static let cachedBits = Number.precisionLevels.last! + 256
     private static let cachedPi = computedPi(bits: cachedBits)
     private static let cachedLn2 = computedLn2(bits: cachedBits)
+    /// π beyond `cachedBits`, for reducing huge angles: the most bits computed so far (up to
+    /// `Number.maxWorkingBits`, which takes tens of milliseconds the first time).
+    private static let largePi = Mutex<(bits: Int, value: Rational)>((0, 0))
 
     /// π to within 2^-`bits`.
     static func pi(bits: Int) -> Result {
-        bits <= cachedBits - 2
-            ? (cachedPi.rounded(toMultipleOfPowerOfTwo: -(bits + 2)), -bits)
-            : (computedPi(bits: bits), -bits)
+        if bits <= cachedBits - 2 {
+            return (cachedPi.rounded(toMultipleOfPowerOfTwo: -(bits + 2)), -bits)
+        }
+        let value = largePi.withLock { cache in
+            if cache.bits < bits + 2 { cache = (bits + 2, computedPi(bits: bits + 2)) }
+            return cache.value
+        }
+        return (value.rounded(toMultipleOfPowerOfTwo: -(bits + 3)), -bits)
     }
 
     /// ln 2 to within 2^-`bits`.
@@ -151,6 +179,13 @@ enum Elementary {
         bits <= cachedBits - 2
             ? (cachedLn2.rounded(toMultipleOfPowerOfTwo: -(bits + 2)), -bits)
             : (computedLn2(bits: bits), -bits)
+    }
+
+    /// Computes the cached constants now rather than on first use.
+    static func prewarm() {
+        _ = pi(bits: 64)
+        _ = ln2(bits: 64)
+        _ = pi(bits: Number.maxWorkingBits)
     }
 
     /// arctan(1/n) (or artanh(1/n) when not `alternating`) × 2^`bits`, from its series, with

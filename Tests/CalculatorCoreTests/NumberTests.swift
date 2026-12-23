@@ -1,6 +1,6 @@
 import BigInt
 import Testing
-@testable import CalculatorPlugin
+@testable import CalculatorCore
 
 struct NumberTests {
     @Test func parsesDecimalsExactly() {
@@ -49,8 +49,8 @@ struct NumberTests {
         #expect(r == Rational(BigInt(1) << 100))
         #expect(Number.exact(Rational(1, 2)).raised(to: .exact(-3))?.double == 8)
         // Past the cap an exact power turns approximate, and past it in magnitude, undefined.
-        guard case .approx? = Number.exact(Rational(3, 2)).raised(to: .exact(100_000)) else {
-            Issue.record("1.5^100000 should be approximate")
+        guard case .approx? = Number.exact(Rational(3, 2)).raised(to: .exact(20_000)) else {
+            Issue.record("1.5^20000 should be approximate")
             return
         }
         #expect(Number.exact(9).raised(to: .exact(1_000_000))?.isDefined == false)

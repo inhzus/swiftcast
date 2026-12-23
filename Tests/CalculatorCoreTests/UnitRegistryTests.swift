@@ -1,5 +1,5 @@
 import Testing
-@testable import CalculatorPlugin
+@testable import CalculatorCore
 
 struct UnitRegistryTests {
     @Test func builtInTablesHaveNoProblems() {

@@ -44,3 +44,17 @@ jobs:
         run: scripts/bundle.sh
         env:
           FLAVOR: release
+
+  calculator-core:
+    # The calculator's math has no macOS dependencies, so it's also tested on Linux, and
+    # checked against an independent high-precision reference (scripts/calculator-check.py).
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Python
+        run: apt-get update && apt-get install -y --no-install-recommends python3
+      - name: Test
+        run: scripts/calculator-core.sh test -c release -Xswiftc -enable-testing
+      - name: Check against the reference
+        run: scripts/calculator-check.py --count 1500 --fuzz 10000

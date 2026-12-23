@@ -1,3 +1,4 @@
+import CalculatorCore
 import SwiftCastPluginKit
 
 /// Quick math: a single row with the result of a math query, which ↩ copies.
@@ -13,6 +14,11 @@ public final class CalculatorPlugin: LauncherPlugin {
     static let iconPath = "/System/Applications/Calculator.app"
 
     public init() {}
+
+    public func activate(_ context: PluginContext) async {
+        // Off the main actor: computing π to thousands of bits takes tens of milliseconds.
+        Task.detached(priority: .utility) { Calculator.prewarm() }
+    }
 
     public func results(for query: String) -> [ResultItem] {
         guard let calculation = Calculator.evaluate(query) else { return [] }

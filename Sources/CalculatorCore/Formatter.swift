@@ -54,11 +54,21 @@ enum Format {
         guard !value.isIndistinguishableFromZero else { return "0" }
         let reliable = max(1, value.reliableDigits ?? .max)
         let magnitude = r.absolute
-        guard magnitude >= scientificAbove || magnitude < scientificBelow else {
+        // Plain or scientific is decided by the value as rounded, so a result reads the same
+        // when typed back in: 999999999999999.7 rounds to 1e15, and 9.9999999999999e-10 to
+        // 0.000000001.
+        if magnitude < scientificAbove, magnitude >= scientificBelow {
             let (digits, exponent) = significantDigits(magnitude, count: min(12, reliable))
-            return plain(digits, exponent: exponent, negative: r.isNegative, grouping: grouping)
+            if exponent < 15 {
+                return plain(digits, exponent: exponent, negative: r.isNegative, grouping: grouping)
+            }
         }
-        let (significant, exponent) = significantDigits(magnitude, count: min(10, reliable))
+        let (significant, exponent) = value.isExact
+            ? significantDigits(magnitude, count: min(10, reliable))
+            : approximateDigits(magnitude, count: min(10, reliable))
+        if exponent == -9 {  // rounded up to 1e-9
+            return plain(significant, exponent: exponent, negative: r.isNegative, grouping: grouping)
+        }
         var digits = significant
         while digits.count > 1, digits.hasSuffix("0") { digits.removeLast() }
         let mantissa = digits.count > 1 ? "\(digits.first!).\(digits.dropFirst())" : digits
@@ -74,7 +84,7 @@ enum Format {
             let (digits, exponent) = significantDigits(r.absolute, count: 3)
             text = plain(digits, exponent: exponent, negative: r.isNegative, grouping: grouping)
         } else {
-            let scaled = roundedQuotient(r.numerator.magnitude, r.denominator.magnitude, shift: 2).description
+            let scaled = roundedQuotient(r.numerator.magnitude, r.denominator.magnitude, shift: 2, scale: 100).description
             let padded = String(repeating: "0", count: max(0, 3 - scaled.count)) + scaled
             text = assemble(whole: String(padded.dropLast(2)), fraction: String(padded.suffix(2)),
                             negative: r.isNegative, grouping: grouping)
@@ -86,14 +96,22 @@ enum Format {
     /// first one. 0.012345 to 3 digits is ("123", -2).
     private static func significantDigits(_ r: Rational, count: Int) -> (String, Int) {
         let n = r.numerator.magnitude, d = r.denominator.magnitude
-        // With a digits in n and b in d, r is in (10^(a-b-1), 10^(a-b+1)).
-        var exponent = n.description.count - d.description.count
-        let ten = BigUInt(10)
-        let belowPower = exponent >= 0
-            ? n < d * ten.power(exponent)
-            : n * ten.power(-exponent) < d
-        if belowPower { exponent -= 1 }
-        var digits = roundedQuotient(n, d, shift: count - 1 - exponent).description
+        // r is in [2^(bits−1), 2^(bits+1)), so log₁₀ r is within about 0.6 of bits·log₁₀2;
+        // start just above and step down to the power of ten at or below r (rather than
+        // printing n and d in decimal to count digits, which is slow for huge values).
+        var exponent = estimatedExponent(r)
+        // 10^|exponent|, computed once and then stepped down by tens.
+        var power = BigUInt(5).power(abs(exponent)) << abs(exponent)
+        func below() -> Bool { exponent >= 0 ? n < d * power : n * power < d }
+        while below() {
+            if exponent > 0 { power /= 10 } else { power *= 10 }
+            exponent -= 1
+        }
+        let shift = count - 1 - exponent
+        let scale = shift <= 0 ? power / BigUInt(10).power(count - 1)
+            : exponent <= 0 ? power * BigUInt(10).power(count - 1)
+            : BigUInt(10).power(shift)
+        var digits = roundedQuotient(n, d, shift: shift, scale: scale).description
         if digits.count > count {  // rounded up to the next power of ten
             digits.removeLast()
             exponent += 1
@@ -101,9 +119,43 @@ enum Format {
         return (digits, exponent)
     }
 
-    /// n / d × 10^shift, rounded to a whole number, half to even.
-    private static func roundedQuotient(_ n: BigUInt, _ d: BigUInt, shift: Int) -> BigUInt {
-        let scale = BigUInt(10).power(abs(shift))
+    /// Just above log₁₀ r (r > 0): r is in [2^(bits−1), 2^(bits+1)), so log₁₀ r is within
+    /// about 0.6 of bits·log₁₀2. (Printing n and d in decimal to count digits is slow for
+    /// huge values.)
+    private static func estimatedExponent(_ r: Rational) -> Int {
+        let bits = r.numerator.magnitude.bitWidth - r.denominator.magnitude.bitWidth
+        return Int((Double(bits + 1) * 0.30102999566398120).rounded(.up))
+    }
+
+    /// `significantDigits` for an approximate value, using an approximation of the power of
+    /// ten, which is fast even for 1e17609. Rounding the midpoint either way at a tie is
+    /// within the value's error.
+    private static func approximateDigits(_ r: Rational, count: Int) -> (String, Int) {
+        var exponent = estimatedExponent(r)
+        let ten = Number.approximate(10, error: -300)
+        let limit = BigInt(10).power(count)
+        while true {
+            // r / 10^(exponent − count + 1) should have `count` digits.
+            guard let scale = ten.raised(to: .exact(Rational(BigInt(count - 1 - exponent))), precision: 300),
+                  case let scaled = r * (scale.rational ?? 0), !scaled.isZero else {
+                return significantDigits(r, count: count)
+            }
+            if scaled.numerator.magnitude < scaled.denominator.magnitude * limit.magnitude / 10 {
+                exponent -= 1
+                continue
+            }
+            var digits = roundedQuotient(scaled.numerator.magnitude, scaled.denominator.magnitude, shift: 0, scale: 1)
+                .description
+            if digits.count > count {
+                digits.removeLast()
+                exponent += 1
+            }
+            return (digits, exponent)
+        }
+    }
+
+    /// n / d × 10^shift, rounded to a whole number, half to even; `scale` is 10^|shift|.
+    private static func roundedQuotient(_ n: BigUInt, _ d: BigUInt, shift: Int, scale: BigUInt) -> BigUInt {
         let (numerator, denominator) = shift >= 0 ? (n * scale, d) : (n, d * scale)
         let (q, r) = numerator.quotientAndRemainder(dividingBy: denominator)
         let twice = r * 2
