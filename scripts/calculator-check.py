@@ -13,7 +13,7 @@ queries, and reports:
   slow        took longer than the budget (default 16 ms; it runs on every keystroke)
   crash       calc-eval died; the query is printed
 
-Usage: scripts/calculator-check.py [--count 3000] [--fuzz 20000] [--seed 1] [--budget-ms 16]
+Usage: scripts/calculator-check.py [--count 3000] [--edges 750] [--fuzz 20000] [--seed 1] [--budget-ms 16]
 Exits 1 if anything other than `slow` was found (or `slow` too, with --strict-time).
 """
 
@@ -292,6 +292,27 @@ EXPONENTS = ["2", "3", "0.5", "-1", "-0.5", "1/3", "2/3", "10", "0.25", "-2", "1
 FUNCTIONS = ["sqrt", "ln", "log", "sin", "cos", "tan", "round", "abs"]
 
 
+TRANSCENDENTALS = ["pi", "e", "sqrt(2)", "ln(3)", "sin(1)", "2^0.5", "pi/3", "log(7)"]
+NEAR_ZEROS = ["sin(pi)", "tan(pi)", "cos(pi/2)", "sin(2*pi)", "(X-X)", "(sin(1)^2+cos(1)^2-1)"]
+
+
+def generate_edge(rng):
+    """Queries made to sit on the calculator's decisions: is it 0, is it a half?"""
+    x = rng.choice(TRANSCENDENTALS)
+    # Up to 1e-1000: the reference keeps about 1,100 digits through a cancellation.
+    k = rng.choice([20, 50, 100, 230, 300, 500, 700, 1000])
+    roll = rng.random()
+    if roll < 0.35:  # cancellation with a tiny perturbation
+        return f"{x}+1e-{k}-{x}" if rng.random() < 0.5 else f"{x}-1e-{k}-{x}"
+    if roll < 0.65:  # near ties
+        h = rng.choice(["0.5", "1.5", "-0.5", "2.5"])
+        sign = rng.choice("+-")
+        return f"round({h}{sign}1e-{k}+{x}-{x})"
+    z = rng.choice(NEAR_ZEROS).replace("X", x)
+    scale = rng.choice([f"1e{k}", f"10^{k}"])
+    return f"{scale}*{z}"
+
+
 def generate(rng, depth):
     if depth == 0 or rng.random() < 0.25:
         return Num(rng.choice(ATOMS))
@@ -318,6 +339,8 @@ CURATED = [
     "sqrt(2e-400)", "sqrt(2e400)", "e^1000", "e^-1000", "pi^100", "sin(1e300)", "cos(1e-400)",
     "ln(e)", "log(0.001)", "sqrt(9/4)", "(sqrt(2)-1)*(sqrt(2)+1)", "e^(ln(10))", "10^log(7)",
     "sin(pi/6)*2", "cos(pi/3)*2", "tan(pi/4)", "round(sqrt(2)^2)", "round(0.49999999999999999999)",
+    "pi+1e-300-pi", "round(0.5-1e-300+pi-pi)", "round(0.5+1e-300+pi-pi)", "1e600*sin(pi)",
+    "10^600*sin(pi)", "e+1e-500-e", "1e600*(e-e)", "round(0.5-1e-300+e-e)", "tan(3*pi/4)",
 ]
 
 FUZZ_WORDS = ["sin", "cos", "tan", "ln", "log", "sqrt", "round", "abs", "pi", "e", "m", "km", "ft", "in",
@@ -450,6 +473,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--count", type=int, default=3000, help="generated expressions to check")
     parser.add_argument("--fuzz", type=int, default=20000, help="random token strings to check for crashes")
+    parser.add_argument("--edges", type=int, default=None,
+                        help="queries on the 0-or-half decisions (default: count / 4)")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--budget-ms", type=float, default=16.0)
     parser.add_argument("--strict-time", action="store_true", help="fail on slow queries too")
@@ -485,6 +510,8 @@ def main():
 
     queries = [(q, None) for q in CURATED]
     queries += [(None, generate(rng, rng.randint(1, 3))) for _ in range(args.count)]
+    edges = args.count // 4 if args.edges is None else args.edges
+    queries += [(generate_edge(rng), None) for _ in range(edges)]
     for text, tree in queries:
         # "=" marks a query as math, so a bare number is evaluated rather than left alone.
         query = "=" + (text or tree.render())

@@ -177,6 +177,26 @@ struct CalculatorTests {
         #expect(display("(1e300 - 3) * sin(pi)") == "0")
         #expect(display("tan(pi) / 1e-300") == "0")
         #expect(display("sin(pi) * 1e30") == "0")
+        // Sums and rational multiples of π are exact, and so are sin, cos and tan of them
+        // where the result is rational.
+        #expect(display("pi + 1e-300 - pi") == "1e-300")
+        #expect(display("1e600 * sin(pi)") == "0")
+        #expect(display("10^600 * sin(pi)") == "0")
+        #expect(display("sin(pi/6)") == "0.5")
+        #expect(display("cos(-2*pi/3)") == "-0.5")
+        #expect(display("tan(pi/2)") == nil)
+        #expect(display("tan(3*pi/4)") == "-1")
+        #expect(display("sin(1e16*pi)") == "0")
+        #expect(display("2*pi - 6.28") == "0.00318530717959")
+        // A value is taken to be 0 or a half only at a precision finer than anything typed:
+        // 0.5 − 1e-300 is below a half.
+        #expect(display("round(0.5 - 1e-300 + pi - pi)") == "0")
+        #expect(display("round(0.5 + 1e-300 + pi - pi)") == "1")
+        #expect(display("round(0.5 - 1e-300 + e - e)") == "0")
+        #expect(display("e + 1e-500 - e") == "1e-500")
+        #expect(display("1e600 * (e - e)") == "0")
+        // Past `Number.maxDecisionBits`, no result rather than a guess.
+        #expect(display("1e-2400 + e - e") == nil)
         // Plain or scientific by the value as rounded, so results read the same typed back.
         #expect(display("e - 1e15") == "-1e15")
         #expect(display("=999999999999999.7") == "1e15")

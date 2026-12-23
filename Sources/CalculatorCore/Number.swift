@@ -392,11 +392,14 @@ enum Number: Sendable {
     static let maxExactBits = 16_384
 
     /// Working precisions in bits: most queries need only the first; cancellation like
-    /// e^(1e-30) − 1 needs the second. The last is only for results still undefined or
-    /// undecided there, since functions at thousands of bits take milliseconds each; it's
-    /// where `round` takes a value that close to a half to be the half.
+    /// e^(1e-30) − 1 needs the second. The cached constants cover the last; past it, the
+    /// calculator escalates by doubling, up to `maxDecisionBits`.
     static let precisionLevels = [160, 768, 2048]
     static let defaultPrecision = precisionLevels[0]
+
+    /// The most bits the calculator escalates to while a result is undecided (see
+    /// `Calculator.evaluate`). Past it, a result it can't tell from 0 or a half has no value.
+    static let maxDecisionBits = 4096
 
     /// The most bits any step may work with, which bounds the time a query takes (it runs on
     /// every keystroke): reducing sin(x) needs π to about log₂|x| + precision bits, so angles
@@ -412,7 +415,7 @@ enum Number: Sendable {
     }
 
     static func e(precision: Int) -> Number {
-        let (value, error) = Elementary.exp(1, bits: precision)!
+        let (value, error) = Elementary.e(bits: precision)
         return .approx(value, error: error)
     }
 
@@ -662,10 +665,38 @@ enum Number: Sendable {
         return approximate(0, error: Int(max(exponent, -Double(maxExactBits))) + 1)
     }
 
+    /// sin, cos or tan of b·π, exactly when that's rational: sin(pi) is 0, cos(pi/3) is 1/2,
+    /// tan(pi/4) is 1 and tan(pi/2) undefined. Otherwise b is reduced exactly mod 2 first, so
+    /// sin(1e16 pi) is 0 too. `nil` for other function names.
+    static func trigOfPiMultiple(_ name: String, _ b: Rational, precision: Int) -> Number? {
+        guard ["sin", "cos", "tan"].contains(name) else { return nil }
+        let period = b.denominator * 2
+        var turns = b.numerator % period
+        if turns.sign == .minus { turns += period }
+        let reduced = Rational(turns, b.denominator)  // in [0, 2)
+        let sixths = reduced * Rational(6)
+        if name != "tan", sixths.isInteger, let n = Int(exactly: sixths.numerator) {
+            // sin(nπ/6) for n = 0…11; nil where it's ±√3/2.
+            let sines: [Rational?] = [0, Rational(1, 2), nil, 1, nil, Rational(1, 2),
+                                      0, Rational(-1, 2), nil, -1, nil, Rational(-1, 2)]
+            if let value = sines[(name == "sin" ? n : n + 3) % 12] { return .exact(value) }
+        }
+        let quarters = reduced * Rational(4)
+        if name == "tan", quarters.isInteger, let n = Int(exactly: quarters.numerator) {
+            let tangents: [Rational?] = [0, 1, nil, -1]
+            return tangents[n % 4].map { .exact($0) } ?? .undefined
+        }
+        return function(name, .exact(reduced) * pi(precision: precision), precision: precision)
+    }
+
     private static let functions: Set<String> = ["abs", "round", "sqrt", "log", "ln", "sin", "cos", "tan"]
 
     /// One of the calculator's functions of a plain number; `nil` for an unknown name.
-    static func function(_ name: String, _ x: Number, precision: Int = defaultPrecision) -> Number? {
+    ///
+    /// `allowsGuesses` lets `round` take a value too close to a half to tell to be that half;
+    /// the calculator allows it only at a precision finer than anything in the query.
+    static func function(_ name: String, _ x: Number, precision: Int = defaultPrecision,
+                         allowsGuesses: Bool = false) -> Number? {
         guard functions.contains(name) else { return nil }
         guard case let (v, error)? = x.parts else { return failure(x) }
         switch name {
@@ -678,10 +709,10 @@ enum Number: Sendable {
             if error >= -1 { return approximate(v.rounded(), error: error + 1) }
             let low = (v - .powerOfTwo(error)).rounded(), high = (v + .powerOfTwo(error)).rounded()
             if low == high { return .exact(low) }
-            // The bound straddles a half: decide with more bits, and from the second level
-            // (about 230 digits) take the value to be that half, as Android's calculator does,
-            // rounding away from zero: round(cos(pi/3)) is 1.
-            guard precision >= precisionLevels[1], high - low == 1 else { return .unknown }
+            // The bound straddles a half: decide with more bits, and once guesses are allowed
+            // take the value to be that half, as Android's calculator does, rounding away
+            // from zero.
+            guard allowsGuesses, high - low == 1 else { return .unknown }
             return .exact(low + high > 0 ? high : low)
         case "sqrt":
             return sqrt(v, error, bits: precision)

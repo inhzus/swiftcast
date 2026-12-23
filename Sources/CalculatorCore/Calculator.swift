@@ -63,23 +63,31 @@ public enum Calculator {
             target = unit
         }
         // Evaluate at the lowest precision first, and again with more bits only while the
-        // result isn't settled (see `isSettled`).
-        let levels = Number.precisionLevels
-        var level = 0
-        var parser = Parser(tokens: body, units: resolution.units, registry: registry, precision: levels[0])
+        // result isn't settled (see `isSettled`). A result that can't be told from 0 or a half
+        // is taken to be one only at a precision finer than anything in the query
+        // (`Parser.decisionBits`): 0.5 − 1e-300 + pi − pi must not round as a half.
+        var precision = Number.defaultPrecision
+        var parser = Parser(tokens: body, units: resolution.units, registry: registry, precision: precision)
         var parsed = parser.parse()
-        while level + 1 < levels.count, !isSettled(parsed?.value, firstLevel: level == 0) {
-            level += 1
-            var retry = Parser(tokens: body, units: resolution.units, registry: registry, precision: levels[level])
+        var guesses = false
+        while !isSettled(parsed?.value, allowsGuesses: guesses) {
+            let next = precision == Number.defaultPrecision
+                ? max(Number.precisionLevels[1], parser.decisionBits) : precision * 2
+            guard precision < Number.maxDecisionBits else { break }
+            precision = min(next, Number.maxDecisionBits)
+            let allowsGuesses = precision >= parser.decisionBits
+            var retry = Parser(tokens: body, units: resolution.units, registry: registry,
+                               precision: precision, allowsGuesses: allowsGuesses)
             let again = retry.parse()
             // More bits only tighten a bound, so a result that turns undefined ran past the
             // work budget (`Number.maxWorkingBits`): keep the one we have.
             if parsed?.value.isDefined == true, again?.value.isDefined != true { break }
-            (parser, parsed) = (retry, again)
+            (parser, parsed, guesses) = (retry, again, allowsGuesses)
         }
         guard let result = parsed, parser.isAtEnd,
               explicit || asPercent || parser.operations > 0 || target != nil,
-              result.value.isShowable else { return nil }
+              result.value.isShowable, guesses || result.value.isExact || !result.value.isIndistinguishableFromZero
+        else { return nil }
         let value = result.value
         if asPercent {
             let percent = value * Number.exact(100)
@@ -94,14 +102,13 @@ public enum Calculator {
         return Calculation(expression: expression, value: value.double, display: display, copyText: copyText, note: note)
     }
 
-    /// Whether more bits wouldn't change what's shown: not math, precise enough, or (from
-    /// the second level on) a bound so tight around 0 that it's shown as 0. At the first
-    /// level a small value like e^(1e-50) − 1 still looks like 0.
-    private static func isSettled(_ value: Number?, firstLevel: Bool) -> Bool {
+    /// Whether more bits wouldn't change what's shown: not math, precise enough, or (once
+    /// guesses are allowed) a bound so tight around 0 that it's shown as 0.
+    private static func isSettled(_ value: Number?, allowsGuesses: Bool) -> Bool {
         guard let value else { return true }
         if value.isPreciseEnough { return true }
         if case .undefined = value { return true }  // more bits won't give a value
-        return !firstLevel && value.isIndistinguishableFromZero && value.isShowable
+        return allowsGuesses && value.isIndistinguishableFromZero && value.isShowable
     }
 
     /// Strips a trailing "as %" (or "in %", "to %") from "0.35 as %", returning whether it did.

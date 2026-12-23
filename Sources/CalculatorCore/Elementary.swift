@@ -160,25 +160,45 @@ enum Elementary {
     private static let cachedLn2 = computedLn2(bits: cachedBits)
     /// π beyond `cachedBits`, for reducing huge angles: the most bits computed so far (up to
     /// `Number.maxWorkingBits`, which takes tens of milliseconds the first time).
-    private static let largePi = Mutex<(bits: Int, value: Rational)>((0, 0))
+    private static let largePi = Mutex<Result>((0, 1))
+    /// ln 2 and e beyond `cachedBits`, for evaluating a query at up to
+    /// `Number.maxDecisionBits`; likewise the most bits computed so far.
+    private static let largeLn2 = Mutex<Result>((0, 1))
+    private static let largeE = Mutex<Result>((0, 1))
+
+    /// A constant to within 2^-`bits` from `cache`, refilled with `compute(bits + 2)` (a
+    /// value and its error) when it isn't precise enough.
+    private static func grown(_ cache: borrowing Mutex<Result>, bits: Int,
+                              compute: (Int) -> Result) -> Result {
+        let cached = cache.withLock { cache in
+            if cache.error > -(bits + 2) { cache = compute(bits + 2) }
+            return cache
+        }
+        // Rounding to a multiple of 2^-(bits + 4) adds at most 2^-(bits + 5).
+        return (cached.value.rounded(toMultipleOfPowerOfTwo: -(bits + 4)), max(cached.error + 1, -bits))
+    }
 
     /// π to within 2^-`bits`.
     static func pi(bits: Int) -> Result {
         if bits <= cachedBits - 2 {
             return (cachedPi.rounded(toMultipleOfPowerOfTwo: -(bits + 2)), -bits)
         }
-        let value = largePi.withLock { cache in
-            if cache.bits < bits + 2 { cache = (bits + 2, computedPi(bits: bits + 2)) }
-            return cache.value
-        }
-        return (value.rounded(toMultipleOfPowerOfTwo: -(bits + 3)), -bits)
+        return grown(largePi, bits: bits) { (computedPi(bits: $0), -$0) }
     }
 
     /// ln 2 to within 2^-`bits`.
     static func ln2(bits: Int) -> Result {
-        bits <= cachedBits - 2
-            ? (cachedLn2.rounded(toMultipleOfPowerOfTwo: -(bits + 2)), -bits)
-            : (computedLn2(bits: bits), -bits)
+        if bits <= cachedBits - 2 {
+            return (cachedLn2.rounded(toMultipleOfPowerOfTwo: -(bits + 2)), -bits)
+        }
+        return grown(largeLn2, bits: bits) { (computedLn2(bits: $0), -$0) }
+    }
+
+    /// e to within 2^-`bits`.
+    static func e(bits: Int) -> Result {
+        // e < 4, so exp's relative precision is about as many absolute bits; ask for a few
+        // more, and `grown` reports whatever error it actually has.
+        grown(largeE, bits: bits) { exp(1, bits: $0 + 4)! }
     }
 
     /// Computes the cached constants now rather than on first use.
@@ -186,6 +206,8 @@ enum Elementary {
         _ = pi(bits: 64)
         _ = ln2(bits: 64)
         _ = pi(bits: Number.maxWorkingBits)
+        _ = ln2(bits: Number.maxDecisionBits + 256)
+        _ = e(bits: Number.maxDecisionBits)
     }
 
     /// arctan(1/n) (or artanh(1/n) when not `alternating`) × 2^`bits`, from its series, with
