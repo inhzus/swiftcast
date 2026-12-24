@@ -30,6 +30,18 @@ in Finder. The same lines go to the unified log:
 `log stream --predicate 'subsystem == "io.zunish.swiftcast"'`. Never log what the user types or
 copies.
 
+### Calculator
+
+Run `scripts/test.sh --filter Calculator` for behavior tests. Run
+`scripts/calculator-check.py --seed 42` for the independent decimal reference and fuzz tests.
+It builds the release evaluator from the same macOS package as the app.
+
+Physical conversion factors are checked in. To update them, edit the mappings in
+`scripts/generate-units.py`, run `scripts/generate-units.py > Sources/CalculatorCore/GeneratedUnits.swift`
+with uv installed, and review the resulting fractions. Pint is only needed by the generator.
+Keep aliases and display preferences in Swift. Count abbreviations and binary data sizes
+follow SwiftCast conventions.
+
 ### Dev and release builds
 
 `scripts/bundle.sh` builds **SwiftCast Dev** by default: bundle ID `io.zunish.swiftcast.dev`,

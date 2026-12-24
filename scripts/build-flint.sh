@@ -12,6 +12,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+[[ "$(uname -s)-$(uname -m)" == Darwin-arm64 ]] || { echo "Requires Apple silicon macOS" >&2; exit 1; }
 
 GMP=gmp-6.3.0
 GMP_URL="https://ftp.gnu.org/gnu/gmp/$GMP.tar.xz"
@@ -61,13 +62,8 @@ WORK="$BASE/work-$(uname -s)-$(uname -m)"
 rm -rf "$PREFIX" "$WORK"
 mkdir -p "$WORK" "$PREFIX"
 
-# Objects go into the app's executable: position-independent, and on macOS built for the
-# app's deployment target. GMP otherwise tunes for the build machine's exact CPU; a fat x86
-# build picks code at run time instead, and arm64 builds are generic already.
 export MACOSX_DEPLOYMENT_TARGET=26.0
 COMMON=(--prefix="$PREFIX" --enable-static --disable-shared --with-pic)
-GMP_EXTRA=()
-[[ "$(uname -m)" == x86_64 ]] && GMP_EXTRA=(--enable-fat)
 
 for archive in "$GMP_URL $GMP_SHA" "$MPFR_URL $MPFR_SHA" "$FLINT_URL $FLINT_SHA"; do
     set -- $archive
@@ -75,9 +71,10 @@ for archive in "$GMP_URL $GMP_SHA" "$MPFR_URL $MPFR_SHA" "$FLINT_URL $FLINT_SHA"
     tar -xf "$SRC/$(basename "$1")" -C "$WORK"
 done
 
+trap 'tail -40 "$WORK/build.log" >&2' ERR
 {
     echo "Building $GMP" >&2
-    (cd "$WORK/$GMP" && ./configure "${COMMON[@]}" "${GMP_EXTRA[@]}" && make -j"$JOBS" && make install)
+    (cd "$WORK/$GMP" && ./configure "${COMMON[@]}" && make -j"$JOBS" && make install)
     echo "Building $MPFR" >&2
     (cd "$WORK/$MPFR" && ./configure "${COMMON[@]}" --with-gmp="$PREFIX" && make -j"$JOBS" && make install)
     echo "Building $FLINT" >&2
@@ -86,7 +83,8 @@ done
     (cd "$WORK/$FLINT" && CFLAGS="-O2 -ffunction-sections -fdata-sections" \
         ./configure "${COMMON[@]}" --with-gmp="$PREFIX" --with-mpfr="$PREFIX" \
         && make -j"$JOBS" && make install)
-} > "$WORK/build.log" 2>&1 || { tail -40 "$WORK/build.log" >&2; exit 1; }
+} > "$WORK/build.log" 2>&1
+trap - ERR
 
 rm -rf "$WORK" "$PREFIX/share" "$PREFIX/lib/pkgconfig" "$PREFIX/lib"/*.la
 echo "$SCRIPT_HASH" > "$STAMP"

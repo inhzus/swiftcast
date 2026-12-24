@@ -2,20 +2,9 @@
 import PackageDescription
 
 let sqliteData = Target.Dependency.product(name: "SQLiteData", package: "sqlite-data")
-let bigInt = Target.Dependency.product(name: "BigInt", package: "BigInt")
 
 // FLINT (with Arb), GMP and MPFR, built as static libraries by scripts/build-flint.sh.
-// The directory name is `uname -s`-`uname -m`, as the script names it.
-#if os(macOS) && arch(arm64)
-let flintPlatform = "Darwin-arm64"
-#elseif os(macOS)
-let flintPlatform = "Darwin-x86_64"
-#elseif arch(arm64)
-let flintPlatform = "Linux-aarch64"
-#else
-let flintPlatform = "Linux-x86_64"
-#endif
-let flintPrefix = Context.packageDirectory + "/.build/flint/" + flintPlatform
+let flintPrefix = Context.packageDirectory + "/.build/flint/Darwin-arm64"
 let cFlint = Target.target(
     name: "CFlint",
     cSettings: [.unsafeFlags(["-I", flintPrefix + "/include"])],
@@ -24,7 +13,6 @@ let cFlint = Target.target(
         .linkedLibrary("flint"), .linkedLibrary("mpfr"), .linkedLibrary("gmp"),
     ]
 )
-let calculatorCoreSwiftSettings: [SwiftSetting] = [.unsafeFlags(["-Xcc", "-I", "-Xcc", flintPrefix + "/include"])]
 
 // Features are plugins: each depends on SwiftCastPluginKit and optionally SQLiteData. The app
 // lists them in `PluginRegistry`. A plugin can't see the app or another plugin.
@@ -32,16 +20,14 @@ let package = Package(
     name: "SwiftCast",
     platforms: [.macOS(.v26)],
     dependencies: [
-        .package(url: "https://github.com/attaswift/BigInt", from: "6.0.1"),
         .package(url: "https://github.com/pointfreeco/sqlite-data", from: "1.13.0"),
         .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.19.7"),
     ],
     targets: [
         .target(name: "SwiftCastPluginKit", dependencies: [sqliteData]),
         .target(name: "AppsPlugin", dependencies: ["SwiftCastPluginKit", sqliteData]),
-        // The calculator's math has no platform dependencies, so it builds and tests on Linux.
         cFlint,
-        .target(name: "CalculatorCore", dependencies: [bigInt, "CFlint"], swiftSettings: calculatorCoreSwiftSettings),
+        .target(name: "CalculatorCore", dependencies: ["CFlint"]),
         .target(name: "CalculatorPlugin", dependencies: ["SwiftCastPluginKit", "CalculatorCore"]),
         // Evaluates queries from standard input, for scripts/calculator-check.py.
         .executableTarget(name: "calc-eval", dependencies: ["CalculatorCore"], path: "Sources/CalcEval"),
@@ -67,7 +53,7 @@ let package = Package(
         .testTarget(name: "SwiftCastCoreTests", dependencies: ["SwiftCastCore", "SwiftCastPluginKit", sqliteData]),
         .testTarget(name: "SwiftCastPluginKitTests", dependencies: ["SwiftCastPluginKit", sqliteData]),
         .testTarget(name: "AppsPluginTests", dependencies: ["AppsPlugin", "SwiftCastPluginKit", sqliteData]),
-        .testTarget(name: "CalculatorCoreTests", dependencies: ["CalculatorCore", bigInt]),
+        .testTarget(name: "CalculatorCoreTests", dependencies: ["CalculatorCore"]),
         .testTarget(name: "CalculatorPluginTests", dependencies: ["CalculatorPlugin", "SwiftCastPluginKit"]),
         .testTarget(name: "ClipboardPluginTests", dependencies: ["ClipboardPlugin", "SwiftCastPluginKit"]),
         .testTarget(name: "SnippetPluginTests", dependencies: ["SnippetPlugin", "SwiftCastPluginKit", sqliteData]),

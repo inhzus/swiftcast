@@ -5,11 +5,11 @@ extension UnitCategory {
     static let dataSize: UnitCategory = {
         var units = [
             UnitDef("B", "bytes", 1, aliases: ["b", "byte", "bytes"]),
-            UnitDef("bit", "bits", 1.0 / 8, aliases: ["bit", "bits"]),
+            UnitDef("bit", "bits", Expression("1","8"), aliases: ["bit", "bits"]),
         ]
         let prefixes = [("K", "kilo"), ("M", "mega"), ("G", "giga"), ("T", "tera"), ("P", "peta")]
         for (power, (prefix, name)) in prefixes.enumerated() {
-            let scale = Rational(1024).power(power + 1)!
+            let scale = Expression(integerLiteral: 1 << (10 * (power + 1)))
             let lower = prefix.lowercased()
             units += [
                 UnitDef(prefix + "B", name + "bytes", scale, aliases: [lower + "b"]),

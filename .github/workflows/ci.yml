@@ -50,36 +50,14 @@ jobs:
         run: scripts/test.sh
         env:
           CI: "true"
-      # The calculator's standalone package (also run on Linux below), so its generated
-      # manifest keeps building on macOS.
-      - name: Test calculator core
-        run: scripts/calculator-core.sh test
+      - name: Check calculator against the reference
+        run: |
+          swift build -c release --product calc-eval
+          eval_bin="$(swift build -c release --show-bin-path)/calc-eval"
+          for seed in 1 2 42; do
+            scripts/calculator-check.py --eval "$eval_bin" --count 1500 --fuzz 10000 --seed "$seed"
+          done
       - name: Bundle
         run: scripts/bundle.sh
         env:
           FLAVOR: release
-
-  calculator-core:
-    # The calculator's math has no macOS dependencies, so it's also tested on Linux, and
-    # checked against an independent high-precision reference (scripts/calculator-check.py).
-    runs-on: ubuntu-latest
-    container: swift:6.2
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install build tools
-        run: apt-get update && apt-get install -y --no-install-recommends python3 m4 make curl xz-utils
-      - name: Math libraries cache
-        uses: actions/cache@v4
-        with:
-          path: .build/flint
-          key: flint-linux-swift62-${{ runner.arch }}-${{ hashFiles('scripts/build-flint.sh') }}
-      - name: Build math libraries
-        run: scripts/build-flint.sh
-      - name: Test
-        run: scripts/calculator-core.sh test -c release -Xswiftc -enable-testing
-      - name: Check against the reference
-        run: |
-          eval_bin="$(scripts/calculator-core.sh eval)"
-          for seed in 1 2 42; do
-            scripts/calculator-check.py --eval "$eval_bin" --count 1500 --fuzz 10000 --seed "$seed"
-          done

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the calculator against an independent high-precision reference.
 
-Builds `calc-eval` (scripts/calculator-core.sh eval), feeds it generated and curated
+Builds `calc-eval` from the root Swift package, feeds it generated and curated
 queries, and reports:
 
   wrong       the displayed digits differ from the reference's (exact math, Decimal at
@@ -483,8 +483,12 @@ def main():
     args = parser.parse_args()
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = args.eval or subprocess.run([os.path.join(root, "scripts", "calculator-core.sh"), "eval"],
-                                       check=True, capture_output=True, text=True).stdout.strip().splitlines()[-1]
+    path = args.eval
+    if not path:
+        subprocess.run(["scripts/build-flint.sh"], cwd=root, check=True)
+        build = ["swift", "build", "-c", "release"]
+        subprocess.run(build + ["--product", "calc-eval"], cwd=root, check=True)
+        path = os.path.join(subprocess.check_output(build + ["--show-bin-path"], cwd=root, text=True).strip(), "calc-eval")
     run = Evaluator(path)
     rng = random.Random(args.seed)
     found = {k: [] for k in ["crash", "wrong", "missing", "imprecise", "mismatch", "slow"]}

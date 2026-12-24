@@ -41,7 +41,7 @@ public enum Calculator {
         if explicit {
             expression = expression.dropFirst().trimmingCharacters(in: .whitespaces)
         }
-        guard !expression.isEmpty, var tokens = Lexer.tokenize(expression) else { return nil }
+        guard !expression.isEmpty, expression.utf8.count <= 6000, var tokens = Lexer.tokenize(expression), tokens.count <= 192 else { return nil }
         let asPercent = splitPercentTarget(&tokens)
         let (body, targetTokens): ([Token], [Token]?) = asPercent ? (tokens, nil) : splitConversion(tokens)
         let words = (body + (targetTokens ?? [])).compactMap(\.word)
@@ -49,9 +49,10 @@ public enum Calculator {
         let note = resolution.readings.isEmpty ? nil : resolution.readings.joined(separator: ", ")
 
         if resolution.units.values.contains(where: { !$0.category.allowsArithmetic }) {
-            return convertAffine(body, to: targetTokens, units: resolution.units, allowsNoTarget: explicit && !asPercent).map { amount, unit in
-                let (display, copyText) = Format.both { Format.quantity(.exact(amount), unit: unit.symbol, grouping: $0) }
-                return Calculation(expression: expression, value: amount.double, display: display, copyText: copyText, note: note)
+            return convertAffine(body, to: targetTokens, units: resolution.units, allowsNoTarget: explicit && !asPercent).flatMap { amount, unit in
+                guard let value = amount.render(unit: true) else { return nil }
+                let (display, copyText) = Format.strings(value.digits, value.places, suffix: " " + unit.symbol)
+                return Calculation(expression: expression, value: value.value, display: display, copyText: copyText, note: note)
             }
         }
 
@@ -61,53 +62,22 @@ public enum Calculator {
             guard let unit = parser.unitExpression(), parser.isAtEnd else { return nil }
             target = unit
         }
-        // Evaluate at the lowest precision first, and again with more bits only while the
-        // result isn't settled (see `isSettled`). A result that can't be told from 0 or a half
-        // is taken to be one only at a precision finer than anything in the query
-        // (`Parser.decisionBits`): 0.5 − 1e-300 + pi − pi must not round as a half.
-        var precision = Number.defaultPrecision
-        var parser = Parser(tokens: body, units: resolution.units, registry: registry, precision: precision)
-        var parsed = parser.parse()
-        var guesses = false
-        while !isSettled(parsed?.value, allowsGuesses: guesses) {
-            let next = precision == Number.defaultPrecision
-                ? max(Number.precisionLevels[1], parser.decisionBits) : precision * 2
-            guard precision < Number.maxDecisionBits else { break }
-            precision = min(next, Number.maxDecisionBits)
-            let allowsGuesses = precision >= parser.decisionBits
-            var retry = Parser(tokens: body, units: resolution.units, registry: registry,
-                               precision: precision, allowsGuesses: allowsGuesses)
-            let again = retry.parse()
-            // More bits only tighten a bound, so a result that turns undefined ran past the
-            // work budget (`Number.maxWorkingBits`): keep the one we have.
-            if parsed?.value.isDefined == true, again?.value.isDefined != true { break }
-            (parser, parsed, guesses) = (retry, again, allowsGuesses)
-        }
-        guard let result = parsed, parser.isAtEnd,
+        var parser = Parser(tokens: body, units: resolution.units, registry: registry)
+        guard let result = parser.parse(), parser.isAtEnd,
               explicit || asPercent || parser.operations > 0 || target != nil,
-              result.value.isShowable, guesses || result.value.isExact || !result.value.isIndistinguishableFromZero
-        else { return nil }
-        let value = result.value
+              let base = result.value.render() else { return nil }
+        let output: (String, String)?
         if asPercent {
-            let percent = value * Number.exact(100)
-            guard result.dimension.isNone, percent.isDefined else { return nil }
-            let (display, copyText) = Format.both { Format.number(percent, grouping: $0) + "%" }
-            return Calculation(expression: expression, value: value.double, display: display, copyText: copyText, note: note)
+            guard result.dimension.isNone else { return nil }
+            output = Format.text(result.value * 100, suffix: "%")
+        } else if target == nil && result.dimension.isNone {
+            output = Format.strings(base.digits, base.places, suffix: "")
+        } else {
+            output = Format.result(result.value, result.dimension, target: target,
+                                   usedUnits: parser.usedUnits, registry: registry)
         }
-        guard let (display, copyText) = Format.result(value, result.dimension, target: target,
-                                                      usedUnits: parser.usedUnits, registry: registry) else {
-            return nil
-        }
-        return Calculation(expression: expression, value: value.double, display: display, copyText: copyText, note: note)
-    }
-
-    /// Whether more bits wouldn't change what's shown: not math, precise enough, or (once
-    /// guesses are allowed) a bound so tight around 0 that it's shown as 0.
-    private static func isSettled(_ value: Number?, allowsGuesses: Bool) -> Bool {
-        guard let value else { return true }
-        if value.isPreciseEnough { return true }
-        if case .undefined = value { return true }  // more bits won't give a value
-        return allowsGuesses && value.isIndistinguishableFromZero && value.isShowable
+        guard let (display, copyText) = output else { return nil }
+        return Calculation(expression: expression, value: base.value, display: display, copyText: copyText, note: note)
     }
 
     /// Strips a trailing "as %" (or "in %", "to %") from "0.35 as %", returning whether it did.
@@ -158,7 +128,7 @@ public enum Calculator {
     /// same category. With `allowsNoTarget` ("=30 °C"), a missing target shows the amount
     /// as typed. Anything else involving these units isn't supported.
     private static func convertAffine(_ body: [Token], to target: [Token]?, units: [String: Candidate],
-                                      allowsNoTarget: Bool) -> (Rational, UnitDef)? {
+                                      allowsNoTarget: Bool) -> (Expression, UnitDef)? {
         var body = body[...]
         let negative = body.first == .minus
         if negative { body = body.dropFirst() }

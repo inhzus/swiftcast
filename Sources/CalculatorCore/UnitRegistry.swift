@@ -6,15 +6,25 @@ struct UnitDef: Sendable {
     /// Spelled out when a word was ambiguous: "B = bytes".
     let name: String
     /// Base units in one of this unit, exactly: 0.0254 for inches, 5/9 for °F.
-    let factor: Rational
+    let factor: Expression
     /// For affine units like °C: base = amount × factor + offset.
-    let offset: Rational
+    let offset: Expression
     /// Spellings matched ignoring case.
     let aliases: [String]
     /// Spellings matched only as typed, for cases where case carries meaning ("Mb", "M", "m").
     let exactAliases: [String]
 
-    init(_ symbol: String, _ name: String, _ factor: Rational, offset: Rational = 0,
+    /// Physical units use the checked-in Pint catalog. Count and data aliases supply
+    /// their SwiftCast-specific scale explicitly.
+    init(_ symbol: String, _ name: String, aliases: [String] = [], exact: [String] = []) {
+        guard let parts = GeneratedUnits.factors[symbol], parts.count == 4 else {
+            preconditionFailure("Missing generated conversion for \(symbol)")
+        }
+        self.init(symbol, name, Expression(parts[0], parts[1]), offset: Expression(parts[2], parts[3]),
+                  aliases: aliases, exact: exact)
+    }
+
+    init(_ symbol: String, _ name: String, _ factor: Expression, offset: Expression = 0,
          aliases: [String] = [], exact: [String] = []) {
         self.symbol = symbol
         self.name = name
@@ -44,7 +54,7 @@ struct UnitCategory: Sendable {
     }
 
     /// `value` in the largest ladder unit that keeps the amount at least 1.
-    func readable(_ value: Number) -> (amount: Number, unit: UnitDef)? {
+    func readable(_ value: Expression) -> (amount: Expression, unit: UnitDef)? {
         let steps = ladder.compactMap(unit)
         guard var best = steps.first else { return nil }
         for step in steps.dropFirst() where value.magnitudeIsAtLeast(step.factor) {

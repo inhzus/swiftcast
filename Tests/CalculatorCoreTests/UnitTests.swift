@@ -9,6 +9,13 @@ struct UnitTests {
         }
     }
 
+    @Test func generatedCatalogMatchesPhysicalUnits() {
+        let physical = UnitRegistry.builtIn.categories.filter { !["data", "count"].contains($0.id) }
+        #expect(Set(physical.flatMap { $0.units.map(\.symbol) }) == Set(GeneratedUnits.factors.keys))
+        check([("1 acre in ft^2", "43,560 ft²"), ("1 gal in in^3", "231 in³"),
+               ("1 yr in h", "8,766 h"), ("32 F in C", "0 °C")])
+    }
+
     @Test func count() {
         check([
             ("1B in M", "1,000 M"),
