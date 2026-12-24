@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 scripts/make-emoji-data.sh
+scripts/build-flint.sh >/dev/null  # the calculator's math libraries, built once
 
 PLUGINS="$(dirname "$(xcrun --find swift)")/../lib/swift/host/plugins/testing"
 if [[ -d "$PLUGINS" ]]; then

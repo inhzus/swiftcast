@@ -32,6 +32,16 @@ jobs:
           key: spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.hash }}-${{ hashFiles('Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.hash }}-
 
+      # GMP, MPFR and FLINT, built from source (minutes) only when the script changes. After
+      # the .build cache, so this one wins for .build/flint.
+      - name: Math libraries cache
+        uses: actions/cache@v4
+        with:
+          path: .build/flint
+          key: flint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-flint.sh') }}
+      - name: Build math libraries
+        run: scripts/build-flint.sh
+
       - name: Generate emoji data
         run: scripts/make-emoji-data.sh
       # One run: behavior, layout and rendering tests. CI=true makes SnapshotCheck verify
@@ -40,6 +50,13 @@ jobs:
         run: scripts/test.sh
         env:
           CI: "true"
+      - name: Check calculator against the reference
+        run: |
+          swift build -c release --product calc-eval
+          eval_bin="$(swift build -c release --show-bin-path)/calc-eval"
+          for seed in 1 2 42; do
+            scripts/calculator-check.py --eval "$eval_bin" --count 1500 --fuzz 10000 --seed "$seed"
+          done
       - name: Bundle
         run: scripts/bundle.sh
         env:

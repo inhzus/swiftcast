@@ -11,6 +11,10 @@ scripts/bundle.sh                # build an arm64 "build/SwiftCast Dev.app"
 open "build/SwiftCast Dev.app" --args --show
 ```
 
+They also build the calculator's math libraries (GMP, MPFR and FLINT, pinned in
+`scripts/build-flint.sh`) from source as static libraries into `.build/flint`. That takes a few
+minutes the first time and is skipped after; a plain `swift build` needs it done once.
+
 `scripts/test.sh` and `scripts/bundle.sh` first generate the Emoji plugin's data with
 `scripts/make-emoji-data.sh`, which isn't in git. The first run needs a network connection, and
 if the download fails the build fails. Later runs skip it while the data is up to date. Before
@@ -25,6 +29,18 @@ the three older files kept as `swiftcast.1.log` to `swiftcast.3.log`; Settings â
 in Finder. The same lines go to the unified log:
 `log stream --predicate 'subsystem == "io.zunish.swiftcast"'`. Never log what the user types or
 copies.
+
+### Calculator
+
+Run `scripts/test.sh --filter Calculator` for behavior tests. Run
+`scripts/calculator-check.py --seed 42` for the independent decimal reference and fuzz tests.
+It builds the release evaluator from the same macOS package as the app.
+
+Physical conversion factors are checked in. To update them, edit the mappings in
+`scripts/generate-units.py`, run `scripts/generate-units.py > Sources/CalculatorCore/GeneratedUnits.swift`
+with uv installed, and review the resulting fractions. Pint is only needed by the generator.
+Keep aliases and display preferences in Swift. Count abbreviations and binary data sizes
+follow SwiftCast conventions.
 
 ### Dev and release builds
 

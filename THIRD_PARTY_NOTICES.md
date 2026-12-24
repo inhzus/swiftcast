@@ -1,5 +1,23 @@
 # Third-party notices
 
+## FLINT, MPFR and GMP
+
+The calculator computes with [FLINT](https://flintlib.org) (including Arb, its ball
+arithmetic), [MPFR](https://www.mpfr.org) and [GMP](https://gmplib.org), linked statically
+into the app.
+
+- FLINT 3.6.0 — Copyright the FLINT authors (see its `AUTHORS` file). GNU Lesser General
+  Public License, version 3 or later.
+- GNU MPFR 4.2.2 — Copyright 2000-2025 Free Software Foundation, Inc. GNU Lesser General
+  Public License, version 3 or later.
+- GNU MP 6.3.0 — Copyright 1991-2023 Free Software Foundation, Inc. GNU Lesser General Public
+  License, version 3, or GNU General Public License, version 2 (or later versions of either).
+
+The licence texts are in [licenses/](licenses): `LGPL-3.0.txt`, `GPL-3.0.txt` (which the LGPL
+extends) and `GPL-2.0.txt`. Each release attaches the exact source archives these were built
+from, and [scripts/build-flint.sh](scripts/build-flint.sh) builds them; SwiftCast's own source
+is public, so you can rebuild the app against modified versions of these libraries.
+
 ## SQLiteData and dependencies
 
 SwiftCast uses [SQLiteData](https://github.com/pointfreeco/sqlite-data) for local storage.

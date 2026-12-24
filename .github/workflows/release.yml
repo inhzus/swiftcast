@@ -33,6 +33,12 @@ jobs:
           key: spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.hash }}-${{ hashFiles('Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.hash }}-
 
+      - name: Math libraries cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .build/flint
+          key: flint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-flint.sh') }}
+
       - name: Set version
         run: echo "VERSION=${VERSION#v}" >> "$GITHUB_ENV"
 
@@ -54,7 +60,11 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "build/SwiftCast-$VERSION.zip" --title "SwiftCast $VERSION" --generate-notes
+        # With the sources of the LGPL libraries linked in (see THIRD_PARTY_NOTICES.md).
+        run: |
+          sources="$(scripts/build-flint.sh --sources)"
+          gh release create "$GITHUB_REF_NAME" "build/SwiftCast-$VERSION.zip" "$sources"/*.tar.* \
+            --title "SwiftCast $VERSION" --generate-notes
 
       - name: Update Homebrew tap
         env:

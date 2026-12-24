@@ -2,14 +2,14 @@ import Foundation
 
 /// A number with a kind, its value in base units: 1.5 GB is 1,610,612,736 of `.data`.
 struct Quantity {
-    var value: Double
+    var value: Expression
     var dimension: Dimension
 }
 
 /// A unit as written in a query, possibly compound: "km", "MB/s", "m^2".
 struct UnitExpression {
     var symbol: String
-    var factor: Double
+    var factor: Expression
     var dimension: Dimension
 
     init(_ candidate: Candidate) {
@@ -27,20 +27,23 @@ struct UnitExpression {
 struct Parser {
     /// Words with a fixed meaning here, which units must not reuse.
     static let reservedWords: Set<String> = [
-        "pi", "π", "e", "abs", "round", "sqrt", "sin", "cos", "tan", "log", "ln", "to", "x",
+        "pi", "π", "e", "abs", "round", "sqrt", "sin", "cos", "tan", "log", "ln", "to", "as", "x",
     ]
 
     let tokens: [Token]
     let units: [String: Candidate]
+    /// For `round`, which rounds in the unit its argument would be shown in.
+    let registry: UnitRegistry
     var index = 0
     /// Binary operators, percentages, and function calls seen; zero means "not math".
     private(set) var operations = 0
     /// Units written after numbers, in order, for picking how to show the result.
     private(set) var usedUnits: [UnitExpression] = []
 
-    init(tokens: [Token], units: [String: Candidate]) {
+    init(tokens: [Token], units: [String: Candidate], registry: UnitRegistry) {
         self.tokens = tokens
         self.units = units
+        self.registry = registry
     }
 
     var isAtEnd: Bool { index == tokens.count }
@@ -50,15 +53,16 @@ struct Parser {
     }
 
     /// A unit, optionally raised to an integer power, then optionally "/" another:
-    /// "km", "m^2", "MB/s". Also used on its own for the target of "in"/"to".
+    /// "km", "m^2", "MB/s". Also used on its own for the target of "in"/"to"/"as".
     mutating func unitExpression() -> UnitExpression? {
         guard var expression = poweredUnit() else { return nil }
         while current == .divide, index + 1 < tokens.count, let word = tokens[index + 1].word, units[word] != nil {
             index += 1
             guard let denominator = poweredUnit() else { return nil }
             expression.symbol += "/" + denominator.symbol
-            expression.factor /= denominator.factor
+            expression.factor = expression.factor / denominator.factor
             expression.dimension = expression.dimension / denominator.dimension
+            guard expression.dimension.isWithinLimits else { return nil }
         }
         return expression
     }
@@ -69,12 +73,13 @@ struct Parser {
         }
         index += 1
         var expression = UnitExpression(candidate)
-        if current == .power, index + 1 < tokens.count, case .number(let n) = tokens[index + 1],
-           let power = Int(exactly: n) {
+        if current == .power, index + 1 < tokens.count, case .number(let n) = tokens[index + 1], let power = n.integer {
+            guard power >= 0, power <= 16384, let factor = expression.factor.raised(to: n) else { return nil }
             index += 2
             expression.symbol += power == 2 ? "²" : power == 3 ? "³" : "^\(power)"
-            expression.factor = pow(expression.factor, n)
+            expression.factor = factor
             expression.dimension = expression.dimension.raised(to: power)
+            guard expression.dimension.isWithinLimits else { return nil }
         }
         return expression
     }
@@ -94,12 +99,12 @@ struct Parser {
             index += 1
             guard let right = product() else { return nil }
             operations += 1
-            let sign: Double = op == .plus ? 1 : -1
+            let change = op == .plus ? right.quantity.value : -right.quantity.value
             if right.isPercent {
-                left.quantity.value *= 1 + sign * right.quantity.value
+                left.quantity.value = left.quantity.value * (1 + change)
             } else {
                 guard left.quantity.dimension == right.quantity.dimension else { return nil }
-                left.quantity.value += sign * right.quantity.value
+                left.quantity.value = left.quantity.value + change
             }
             left.isPercent = false
         }
@@ -113,13 +118,14 @@ struct Parser {
             guard let right = unary() else { return nil }
             operations += 1
             if op == .times {
-                left.quantity.value *= right.quantity.value
+                left.quantity.value = left.quantity.value * right.quantity.value
                 left.quantity.dimension = left.quantity.dimension * right.quantity.dimension
             } else {
-                guard right.quantity.value != 0 else { return nil }
-                left.quantity.value /= right.quantity.value
+                let quotient = left.quantity.value / right.quantity.value
+                left.quantity.value = quotient
                 left.quantity.dimension = left.quantity.dimension / right.quantity.dimension
             }
+            guard left.quantity.dimension.isWithinLimits else { return nil }
             left.isPercent = false
         }
         return left
@@ -141,14 +147,17 @@ struct Parser {
         guard let base = postfix() else { return nil }
         guard take(.power) else { return base }
         guard let exponent = unary(), exponent.quantity.dimension.isNone else { return nil }
-        let n = exponent.quantity.value
         var dimension = Dimension.none
         if !base.quantity.dimension.isNone {
-            guard let whole = Int(exactly: n) else { return nil }
+            guard let whole = exponent.quantity.value.integer else { return nil }
             dimension = base.quantity.dimension.raised(to: whole)
+            guard dimension.isWithinLimits else { return nil }
+        }
+        guard let value = base.quantity.value.raised(to: exponent.quantity.value) else {
+            return nil
         }
         operations += 1
-        return (Quantity(value: pow(base.quantity.value, n), dimension: dimension), false)
+        return (Quantity(value: value, dimension: dimension), false)
     }
 
     private mutating func postfix() -> (quantity: Quantity, isPercent: Bool)? {
@@ -156,7 +165,7 @@ struct Parser {
         if take(.percent) {
             guard value.dimension.isNone else { return nil }
             operations += 1
-            value.value /= 100
+            value.value = value.value * Expression("1","100")
             return (value, true)
         }
         return (value, false)
@@ -178,8 +187,8 @@ struct Parser {
             return inner
         case .word(let word):
             switch word.lowercased() {
-            case "pi", "π": return Quantity(value: .pi, dimension: .none)
-            case "e": return Quantity(value: M_E, dimension: .none)
+            case "pi", "π": return Quantity(value: Expression.pi, dimension: .none)
+            case "e": return Quantity(value: Expression.e, dimension: .none)
             case let name: return call(name)
             }
         default:
@@ -187,26 +196,22 @@ struct Parser {
         }
     }
 
+    /// abs and round keep the argument's kind; the rest need a plain number.
     private mutating func call(_ name: String) -> Quantity? {
+        let unitsBefore = usedUnits.count
         guard take(.open), let argument = sum()?.quantity, take(.close) else { return nil }
         operations += 1
-        let x = argument.value
-        switch name {
-        case "abs": return Quantity(value: abs(x), dimension: argument.dimension)
-        case "round": return Quantity(value: x.rounded(), dimension: argument.dimension)
-        default: break
+        // Round in the unit the argument would be shown in: round(1.5 ft) is 2 ft and
+        // round(1.5 km / 1 h) is 2 km/h, not their value in metres or m/s rounded.
+        if name == "round", !argument.dimension.isNone,
+           let unit = Format.displayUnit(argument.value, argument.dimension,
+                                         usedUnits: Array(usedUnits[unitsBefore...]), registry: registry) {
+            guard let rounded = Expression.function(name, argument.value / unit.factor) else { return nil }
+            return Quantity(value: rounded * unit.factor, dimension: argument.dimension)
         }
-        guard argument.dimension.isNone else { return nil }
-        let result: Double
-        switch name {
-        case "sqrt": result = sqrt(x)
-        case "sin": result = sin(x)
-        case "cos": result = cos(x)
-        case "tan": result = tan(x)
-        case "log": result = log10(x)
-        case "ln": result = log(x)
-        default: return nil
-        }
-        return Quantity(value: result, dimension: .none)
+        let keepsKind = name == "abs" || name == "round"
+        guard keepsKind || argument.dimension.isNone,
+              let value = Expression.function(name, argument.value) else { return nil }
+        return Quantity(value: value, dimension: keepsKind ? argument.dimension : .none)
     }
 }

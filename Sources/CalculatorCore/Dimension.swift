@@ -20,6 +20,12 @@ struct Dimension: Hashable, Sendable {
 
     var isNone: Bool { self == .none }
 
+    /// Exponents past this are rejected by the parser, so combining two that are within it
+    /// can't overflow: `*` and `/` add at most 2^31, and `raised(to:)` saturates.
+    static let limit = 1 << 30
+
+    var isWithinLimits: Bool { exponents.allSatisfy { (-Dimension.limit...Dimension.limit).contains($0) } }
+
     static func * (lhs: Dimension, rhs: Dimension) -> Dimension {
         Dimension(exponents: zip(lhs.exponents, rhs.exponents).map(+))
     }
@@ -29,6 +35,9 @@ struct Dimension: Hashable, Sendable {
     }
 
     func raised(to power: Int) -> Dimension {
-        Dimension(exponents: exponents.map { $0 * power })
+        Dimension(exponents: exponents.map {
+            let (product, overflow) = $0.multipliedReportingOverflow(by: power)
+            return overflow ? .max : product
+        })
     }
 }
